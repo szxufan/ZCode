@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.0.7](https://github.com/szxufan/ZCode/compare/v4.0.6...v4.0.7) (2026-11-28)
+
+### Bug Fixes
+
+* **relay:** 修复远控二维码与设备信任交互 ([6e265f5](https://github.com/szxufan/ZCode/commit/6e265f551755808166953ad68adae6274d8b386d))
+  * 二维码默认指向 /remote/v4/，Relay 支持该静态路径；界面展示链接、复制与打开入口\n- 设备列表逐项展示指纹，点击连接后按目标设备确认，不一致拒绝\n- 无效静态页配置安全降级，并补充二维码 base 回归测试
+
 ## [4.0.6](https://github.com/szxufan/ZCode/compare/v4.0.5...v4.0.6) (2026-11-28)
 
 ### Features
