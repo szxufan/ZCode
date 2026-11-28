@@ -7,6 +7,7 @@ import {
   type RelayV3Device,
 } from "@zcode/shared/remote-relay-v3";
 
+import { DeviceListPage } from "./relay/DeviceListPage.js";
 import { WebRelayAccount, parseEntryParams } from "./relay/relayAccount.js";
 import { createDeviceCatalog } from "./relay/deviceCatalog.js";
 import { RelayV3TerminalTransport } from "./relay/terminalTransport.js";
@@ -31,6 +32,7 @@ export function RemoteApp() {
   const [entryParams] = useState(() => parseEntryParams());
   const [relayOriginInput, setRelayOriginInput] = useState("");
   const [relayOrigin, setRelayOrigin] = useState<string | null>(null);
+  const [pendingDevice, setPendingDevice] = useState<RelayV3Device | null>(null);
   const [expectedFingerprint, setExpectedFingerprint] = useState("");
   const [devices, setDevices] = useState<RelayV3Device[] | null>(null);
   const [devicesError, setDevicesError] = useState<string | null>(null);
@@ -296,19 +298,32 @@ export function RemoteApp() {
         error={devicesError}
         refreshing={refreshing}
         onRefresh={() => void refreshDevices()}
+        pendingDevice={pendingDevice}
         expectedFingerprint={expectedFingerprint}
         onExpectedFingerprintChange={setExpectedFingerprint}
         onSelect={(device) => {
+          setDevicesError(null);
+          setExpectedFingerprint("");
+          setPendingDevice(device);
+        }}
+        onConfirm={() => {
+          if (!pendingDevice) return;
           const expected = expectedFingerprint.trim().toLowerCase();
           if (expected) {
-            const actual = relayV3DeviceFingerprint(device.public_key);
+            const actual = relayV3DeviceFingerprint(pendingDevice.public_key);
             if (!actual || actual !== expected) {
               setDevicesError(t("devices.keyMismatch"));
               return;
             }
           }
-          catalog.rememberDevice(device.device_sid, device.device_mid);
-          beginConnect(device);
+          setPendingDevice(null);
+          setExpectedFingerprint("");
+          catalog.rememberDevice(pendingDevice.device_sid, pendingDevice.device_mid);
+          beginConnect(pendingDevice);
+        }}
+        onCancel={() => {
+          setPendingDevice(null);
+          setExpectedFingerprint("");
         }}
         onLogout={async () => {
           await accountRef.current?.logout();
@@ -476,159 +491,6 @@ function LoginPage({
 
 // -----------------------------------------------------------------------------
 
-function DeviceListPage({
-  t,
-  devices,
-  error,
-  refreshing,
-  onRefresh,
-  onSelect,
-  expectedFingerprint,
-  onExpectedFingerprintChange,
-  onLogout,
-  account,
-}: {
-  t: (
-    key: Parameters<typeof formatWebString>[1],
-    params?: Record<string, string | number>,
-  ) => string;
-  devices: RelayV3Device[] | null;
-  error: string | null;
-  refreshing: boolean;
-  onRefresh: () => void;
-  onSelect: (device: RelayV3Device) => void;
-  expectedFingerprint: string;
-  onExpectedFingerprintChange: (value: string) => void;
-  onLogout: () => void;
-  account: { account: { phone_masked: string } } | null;
-}) {
-  const online = (devices ?? []).filter((device) => device.online);
-  const offline = (devices ?? []).filter((device) => !device.online);
-  const grouped = useMemo(() => groupByMid(offline), [offline]);
-
-  return (
-    <div className="app-shell">
-      <div className="app-header">
-        <div className="app-title">
-          <span className="logo-dot">Z</span>
-          {t("app.title")}
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          {account ? <span className="status-pill">{account.account.phone_masked}</span> : null}
-          <button type="button" className="button-ghost" onClick={onLogout}>
-            {t("common.logout")}
-          </button>
-        </div>
-      </div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <h1 className="section-title">{t("devices.title")}</h1>
-        <button
-          type="button"
-          className="button button-secondary"
-          disabled={refreshing}
-          onClick={onRefresh}
-        >
-          {refreshing ? "…" : t("devices.refresh")}
-        </button>
-      </div>
-      <div className="card" style={{ padding: 16 }}>
-        <label className="field-label" htmlFor="relay-expected-fingerprint">
-          {t("devices.expectedFingerprint")}
-        </label>
-        <input
-          id="relay-expected-fingerprint"
-          className="input"
-          value={expectedFingerprint}
-          onChange={(event) => onExpectedFingerprintChange(event.target.value.toLowerCase())}
-          placeholder="0123456789abcdef"
-          inputMode="text"
-          maxLength={16}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <p className="hint-text">{t("devices.fingerprintHint")}</p>
-      </div>
-      {error ? (
-        <p className="error-text" style={{ padding: "0 4px" }}>
-          {error}
-        </p>
-      ) : null}
-      {!devices && !error ? (
-        <div className="connect-stage">
-          <div className="spinner" />
-        </div>
-      ) : null}
-      {devices && devices.length === 0 ? (
-        <div className="card" style={{ padding: 24 }}>
-          <div style={{ textAlign: "center" }}>
-            <div style={{ fontSize: 15, fontWeight: 600 }}>{t("devices.empty")}</div>
-            <p className="hint-text">{t("devices.emptyHint")}</p>
-          </div>
-        </div>
-      ) : null}
-      {online.length > 0 ? (
-        <>
-          <div className="row-group-title">
-            {t("devices.online")} {online.length}
-          </div>
-          <div className="card">
-            {online.map((device) => (
-              <button
-                type="button"
-                className="row-button"
-                key={device.device_sid}
-                onClick={() => onSelect(device)}
-              >
-                <div className="row">
-                  <span className="device-icon">
-                    💻<span className="online-dot" />
-                  </span>
-                  <span style={{ minWidth: 0, flex: 1 }}>
-                    <span className="device-name">{device.meta?.name || t("devices.unnamed")}</span>
-                    <br />
-                    <span className="device-meta">
-                      {device.meta?.platform ? `${device.meta.platform} · ` : ""}
-                      {device.meta?.version ? `ZCode ${device.meta.version}` : "ZCode"}
-                    </span>
-                    <br />
-                    <span className="device-meta">
-                      {t("devices.fingerprint", {
-                        fingerprint: relayV3DeviceFingerprint(device.public_key) ?? "—",
-                      })}
-                    </span>
-                  </span>
-                  <span aria-hidden>›</span>
-                </div>
-              </button>
-            ))}
-          </div>
-        </>
-      ) : null}
-      {grouped.length > 0 ? (
-        <>
-          <div className="row-group-title">
-            {t("devices.offline")} {grouped.length}
-          </div>
-          <div className="card">
-            {grouped.map((device) => (
-              <div className="row" key={device.device_sid} style={{ opacity: 0.6 }}>
-                <span className="device-icon">💻</span>
-                <span style={{ minWidth: 0, flex: 1 }}>
-                  <span className="device-name">{device.meta?.name || t("devices.unnamed")}</span>
-                  <br />
-                  <span className="device-meta">{t("devices.offline")}</span>
-                </span>
-              </div>
-            ))}
-          </div>
-        </>
-      ) : null}
-    </div>
-  );
-}
-
-// -----------------------------------------------------------------------------
-
 function ChatPage({
   t,
   chatReady,
@@ -728,10 +590,6 @@ function ChatPage({
 }
 
 // -----------------------------------------------------------------------------
-
-function groupByMid(devices: RelayV3Device[]): RelayV3Device[] {
-  return devices;
-}
 
 function safeJson(value: unknown): string {
   try {

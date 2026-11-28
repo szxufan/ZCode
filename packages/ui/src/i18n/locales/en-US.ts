@@ -8962,6 +8962,11 @@ const enUS: Record<string, string> = {
   "settings.remoteControl.qr.alt": "Remote control QR code",
   "settings.remoteControl.qr.hint":
     "Start remote control, then scan the QR code with a phone browser to control this computer.",
+  "settings.remoteControl.qr.link": "Remote control link",
+  "settings.remoteControl.qr.copy": "Copy link",
+  "settings.remoteControl.qr.copied": "Link copied",
+  "settings.remoteControl.qr.copyFailed": "Copy failed. Select the link above manually.",
+  "settings.remoteControl.qr.open": "Open link",
   "settings.remoteControl.terminal.title": "Control another computer",
   "settings.remoteControl.terminal.refresh": "Refresh devices",
   "settings.remoteControl.terminal.connect": "Connect",
@@ -8978,6 +8983,8 @@ const enUS: Record<string, string> = {
     "Enter a fingerprint obtained out of band; only a matching device will be connected.",
   "settings.remoteControl.terminal.keyMismatch":
     "Public key fingerprint mismatch. Connection refused to prevent interception.",
+  "settings.remoteControl.terminal.confirmTitle": "Connect to {name}",
+  "settings.remoteControl.terminal.confirmConnect": "Confirm connection",
   "settings.remoteControl.terminal.open": "Open",
   "settings.remoteControl.deviceAuth.title": "Approve a headless device",
   "settings.remoteControl.deviceAuth.hint":

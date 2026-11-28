@@ -26,6 +26,8 @@ const STRINGS = {
     "devices.keyMismatch": "公钥指纹不一致，已拒绝连接。请确认目标电脑，防止中间人攻击。",
     "devices.qrMissingFingerprint": "二维码缺少公钥指纹，无法验证目标电脑，已拒绝连接。",
     "devices.invalidPublicKey": "目标电脑公钥无效，已拒绝连接。",
+    "devices.confirmTitle": "连接到 {name}",
+    "devices.confirmConnect": "确认连接",
     "devices.connections": "{n} 个连接",
     "connect.connecting": "正在连接",
     "connect.bootstrap": "同步工作区",
@@ -70,6 +72,8 @@ const STRINGS = {
     "devices.qrMissingFingerprint":
       "The QR code has no public key fingerprint, so the target cannot be verified.",
     "devices.invalidPublicKey": "The target public key is invalid, so the connection was refused.",
+    "devices.confirmTitle": "Connect to {name}",
+    "devices.confirmConnect": "Confirm connection",
     "devices.connections": "{n} connections",
     "connect.connecting": "Connecting to",
     "connect.bootstrap": "Syncing workspaces",

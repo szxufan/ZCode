@@ -8475,6 +8475,11 @@ const zhCN: Record<string, string> = {
   "settings.remoteControl.qr.title": "扫码连接",
   "settings.remoteControl.qr.alt": "远程控制二维码",
   "settings.remoteControl.qr.hint": "启动远程控制后显示二维码，用手机浏览器扫码即可控制本机。",
+  "settings.remoteControl.qr.link": "远程控制链接",
+  "settings.remoteControl.qr.copy": "复制链接",
+  "settings.remoteControl.qr.copied": "已复制链接",
+  "settings.remoteControl.qr.copyFailed": "复制失败，请手动选中上方链接。",
+  "settings.remoteControl.qr.open": "打开链接",
   "settings.remoteControl.terminal.title": "控制其他电脑",
   "settings.remoteControl.terminal.refresh": "刷新设备",
   "settings.remoteControl.terminal.connect": "连接",
@@ -8490,6 +8495,8 @@ const zhCN: Record<string, string> = {
     "从对方电脑带外获取指纹并填入；填写后仅连接指纹一致的设备。",
   "settings.remoteControl.terminal.keyMismatch":
     "公钥指纹不一致，已拒绝连接。请确认目标电脑，防止中间人攻击。",
+  "settings.remoteControl.terminal.confirmTitle": "连接到 {name}",
+  "settings.remoteControl.terminal.confirmConnect": "确认连接",
   "settings.remoteControl.terminal.open": "打开",
   "settings.remoteControl.deviceAuth.title": "批准无屏设备",
   "settings.remoteControl.deviceAuth.hint":

@@ -34,7 +34,7 @@ import {
 } from "./relayV3DeviceIdentity.js";
 import { RelayV3AccountService, type RelayV3AccountEvent } from "./relayV3AccountService.js";
 import { RelayV3DeviceTransport } from "./relayV3DeviceTransport.js";
-import { buildRelayV3StatusQrUrl } from "./relayV3Qr.js";
+import { buildRelayV3StatusQrUrl, resolveRelayV3QrBaseUrl } from "./relayV3Qr.js";
 import { findRelayV3Workspace, flattenRelayV3Workspaces } from "./relayV3Workspaces.js";
 // Relay V3 device manager（P1）：桌面被控端运行态的唯一 owner。
 // 职责（V2 webRemoteControlManager 语义在 V3 的重建，见 docs/web-remote-control/web-remote-control-architecture.md §Desktop Main）：
@@ -140,7 +140,6 @@ export class RelayV3DeviceManager {
   private disposed = false;
   /** bridge 重建时递增，供 terminal 区分新旧 attachment。 */
   private bridgeGeneration = 0;
-
   constructor(private readonly options: RelayV3DeviceManagerOptions) {
     this.now = options.now ?? (() => Date.now());
     this.account = new RelayV3AccountService({
@@ -154,16 +153,14 @@ export class RelayV3DeviceManager {
       },
     });
   }
-
   // ---------------------------------------------------------------------------
   // 状态投影
   // ---------------------------------------------------------------------------
-
   getStatus(): RelayV3DesktopStatus {
     const { endpointOrigin, staticPageBaseUrl } = this.options.getRelayConfig();
     const deviceSid = this.identity?.deviceSid ?? null;
     const qrReady = (this.phase === "waiting" || this.phase === "active") && deviceSid !== null;
-    const baseUrl = staticPageBaseUrl ?? endpointOrigin;
+    const baseUrl = resolveRelayV3QrBaseUrl(endpointOrigin, staticPageBaseUrl);
     return {
       phase: this.phase,
       restored: this.restored,
@@ -300,7 +297,10 @@ export class RelayV3DeviceManager {
     if (this.starting) return { accepted: true };
     const { endpointOrigin } = this.options.getRelayConfig();
     if (!endpointOrigin) {
-      this.setPhase("error", { kind: "relay-unavailable", message: "relay endpoint not configured" });
+      this.setPhase("error", {
+        kind: "relay-unavailable",
+        message: "relay endpoint not configured",
+      });
       return { accepted: false, reason: "no-endpoint" };
     }
     if (!this.account.isSignedIn()) {

@@ -190,6 +190,7 @@ describe("Relay V3 device manager（P1，fake relay 集成）", () => {
     );
     const status = harness.manager.getStatus();
     expect(status.deviceSid).toBeTruthy();
+    expect(new URL(status.qrUrl ?? "").pathname).toBe("/remote/v4/");
     expect(status.qrUrl).toContain(status.deviceSid);
     expect(status.qrUrl).toContain("mid_test_123");
 

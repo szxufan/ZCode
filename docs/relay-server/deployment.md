@@ -136,8 +136,8 @@ RELAY_STATIC_DIR=/path/to/packages/web/dist node relay-server/dist/server.js
 ```
 
 - 反向代理应直接缓存静态资源（relay 侧已带 `Cache-Control: public, max-age=300`）。
-- 桌面端「设置 → 远程控制 → Relay 服务器地址」填 relay origin（如 `https://relay.example.com`，带协议头、不带路径），保存即生效；已登录时保存新地址会退出账号并停止远控，需重新登录（设计 §3.5）。二维码 base 即该 origin（`?sid&mid&name&app_version` 路由提示，§5.3）。
-- 自定义 origin：`RELAY_STATIC_DIR` 部署在其他域名时，在 AppSettings.relayV3.staticPageBaseUrl 指向该域名。
+- 桌面端「设置 → 远程控制 → Relay 服务器地址」填 relay origin（如 `https://relay.example.com`，带协议头、不带路径），保存即生效；已登录时保存新地址会退出账号并停止远控，需重新登录（设计 §3.5）。二维码默认 base 是 `<origin>/remote/v4/`，携带 `sid`、`mid`、`name`、`app_version` 与 `fingerprint`（§5.3）；桌面侧同时显示链接和复制入口。
+- 自定义静态页：`RELAY_STATIC_DIR` 部署在其他域名时，在 AppSettings.relayV3.staticPageBaseUrl 指向完整页面 base（含路径，如 `https://pages.example.com/remote/v4/`）。
 
 ## 4. relay-admin（账号与设备运维）
 
