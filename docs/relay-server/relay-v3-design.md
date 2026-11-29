@@ -252,7 +252,7 @@ V3 的 `data` 消息外层结构为 `{payload, client_ts}`（上行）/ `{payloa
 
 配对 owner 语义（纳入一致性测试）：relay 是设备、一次性 token、连接与 `(SID, role)` 当前 owner 的唯一事实源。先验证归属，再替换同角色旧 owner、发送 `KICKED` 并关闭旧连接；旧连接异步 close 不得移除新 owner。未认证不能发 data/query，重复认证或非法字段关闭连接。设备断开时通知 terminal `waiting`、`DEVICE_OFFLINE` 并关闭；terminal 断开仅通知 device `waiting`。数据只发给同 SID 的另一角色，relay 不读取、不解析 payload 内容（仅校验为合法 JSON 对象且长度在预算内）。
 
-terminal 角色不区分客户端类型：手机浏览器与桌面控制端（§6）使用完全相同的 terminal 协议。**同一设备同时最多一个 active terminal**：新 terminal 配对成功后，设备侧解除旧 terminal 的配对（旧 terminal 收到 `waiting` 并被关闭，语义同设备离线通知）；后到者优先，避免被控端维护多份会话密钥与扇出。多 terminal 并发列于 §10 开放问题。
+terminal 角色不区分客户端类型：手机浏览器与桌面控制端（§6）使用完全相同的 terminal 协议。**同一设备同时最多一个 active terminal**：新 terminal 配对成功后，relay 向旧 terminal 发送 `error KICKED` 并关闭其连接；旧 terminal 的共享 transport 对 `KICKED` 直接进入 `session-conflict` 终态，不再退避重连抢回 owner，避免两个 terminal 交替上线造成 `waiting`/`matched` 振荡。被顶替方须由用户显式重新连接；后到者优先避免被控端维护多份会话密钥与扇出。多 terminal 并发列于 §10 开放问题。
 
 ### 5.3 二维码与页面入口
 
@@ -327,7 +327,7 @@ sequenceDiagram
     A->>R: ws auth_init {terminal_public_key}
     R-->>A: auth_ack matched
     R-->>B: pair_status_ack matched
-    Note over R,B: 若 B 已有旧 terminal：旧 terminal 收 waiting 并被关闭（后到者优先）
+    Note over R,B: 若 B 已有旧 terminal：旧 terminal 收 KICKED 并进入终态（后到者优先，不自动抢回）
     A->>R: data(密文信封)
     R->>B: data(密文信封)
     B->>A: data(密文信封)
@@ -337,7 +337,7 @@ sequenceDiagram
 
 - 桌面 A 控制桌面 B：同账号选设备、配对、密文会话收发、任务首页与手机一致；B 断开 relay 时 A 显示设备离线并停止输入入口。
 - 双向并发：A 被 C（手机）控制的同时作为控制端控制 B，两条链路互不干扰（A 的本地 renderer 不受 A 控制端角色影响）。
-- 后到者优先：B 已与手机配对时 A 发起控制，手机侧收到断开并可重新配对；A 断开后 B 恢复 waiting。
+- 后到者优先：B 已与手机配对时 A 发起控制，手机侧收到 `KICKED` 并停止自动重连，需用户重新发起连接；A 断开后 B 恢复 waiting。
 - 控制端断线重连按 replayable 语义恢复，刷新选中态不串到被控端。
 
 ## 7. 数据模型（SQLite，`node:sqlite`，WAL）

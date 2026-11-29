@@ -389,7 +389,7 @@ export function defineRelayV3ConsistencyMatrix(setup: RelayV3ConsistencySetup): 
       }
     });
 
-    it("单 active terminal：新 terminal 配对 → 旧 terminal waiting 并关闭，device 收到新 matched", async () => {
+    it("单 active terminal：新 terminal 配对 → 旧 terminal KICKED 终态，device 收到新 matched", async () => {
       const { target, cleanup } = await setup();
       try {
         const { access } = await login(target, "+8613800138008");
@@ -415,8 +415,8 @@ export function defineRelayV3ConsistencyMatrix(setup: RelayV3ConsistencySetup): 
         const secondAck = await secondTerminal.next(isType("auth_ack"));
         expect(secondAck.pair_status).toBe("matched");
         expect(secondAck.terminal_sid).not.toBe(firstAck.terminal_sid);
-        const demoted = await firstTerminal.next(isType("pair_status_ack"));
-        expect(demoted.pair_status).toBe("waiting");
+        const demoted = await firstTerminal.next(isType("error"));
+        expect(demoted.code).toBe("KICKED");
         await firstTerminal.closed;
         const deviceNotice = await deviceSocket.next(isType("pair_status_ack"));
         expect(deviceNotice.pair_status).toBe("matched");

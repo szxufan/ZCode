@@ -11,6 +11,7 @@ import {
   sealRelayV3Envelope,
   RelayV3ConnectionError,
   RelayV3TransportCore,
+  type RelayV3Role,
   type RelayV3TransportSocket,
   type RelayV3TransportState,
 } from "@zcode/shared/remote-relay-v3";
@@ -36,7 +37,7 @@ interface Harness {
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-function createHarness(): Harness {
+function createHarness(role: RelayV3Role = "device"): Harness {
   const deviceKeys = generateRelayV3KeyPair();
   const kid = relayV3KeyId(deviceKeys.publicKey);
 
@@ -52,7 +53,7 @@ function createHarness(): Harness {
   const timers: ({ at: number; callback: () => void } | undefined)[] = [];
 
   const core = new RelayV3TransportCore({
-    role: "device",
+    role,
     kid,
     log: () => {},
     openConnection: async () => {
@@ -80,11 +81,18 @@ function createHarness(): Harness {
       };
       return socket;
     },
-    buildAuthInit: () => ({
-      type: "auth_init",
-      device_sid: "sid_1",
-      meta: { name: "test-device", platform: "darwin" },
-    }),
+    buildAuthInit: () =>
+      role === "terminal"
+        ? {
+            type: "auth_init",
+            device_sid: "sid_1",
+            terminal_public_key: encodeRelayV3Base64Url(generateRelayV3KeyPair().publicKey),
+          }
+        : {
+            type: "auth_init",
+            device_sid: "sid_1",
+            meta: { name: "test-device", platform: "darwin" },
+          },
     deriveSessionKey: ({ terminalPublicKey }) =>
       terminalPublicKey
         ? deriveRelayV3SessionKey(deviceKeys.privateKey, decodeRelayV3Base64Url(terminalPublicKey))
@@ -258,6 +266,21 @@ describe("Relay V3 transport core", () => {
     harness.advance(120_000);
     await flush();
     expect(harness.openAttempts()).toBe(2);
+  });
+
+  it("terminal KICKED 立即进入 session-conflict 终态，不再重连抢 owner", async () => {
+    const harness = createHarness("terminal");
+    harness.core.start();
+    await flush();
+    harness.serverPush(JSON.stringify({ type: "error", code: "KICKED", server_ts: 1 }));
+
+    expect(harness.states.at(-1)).toMatchObject({
+      phase: "failed",
+      failure: { kind: "session-conflict" },
+    });
+    harness.advance(120_000);
+    await flush();
+    expect(harness.openAttempts()).toBe(1);
   });
 
   it("网络失败指数退避：1s → 2s → 4s（random=0.5 → jitter 无偏移）", async () => {

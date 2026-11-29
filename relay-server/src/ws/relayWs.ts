@@ -20,8 +20,8 @@ import type { RelayPresence } from "../presence.js";
 import type { RelayRuntime } from "../runtime.js";
 
 // §5.2 WebSocket 配对。relay 是设备、一次性 token、连接与 (SID, role) 当前
-// owner 的唯一事实源：先验证归属，再替换同角色旧 owner（device 侧 KICKED；
-// terminal 侧单 active terminal，旧 terminal 收 waiting 并被关闭）；旧连接异步
+// owner 的唯一事实源：先验证归属，再替换同角色旧 owner（device 与被顶替的
+// terminal 均收 KICKED；terminal 单 active，被顶替方不自动抢回 owner）；旧连接异步
 // close 不得移除新 owner。数据只发给同 SID 的另一角色，relay 不读取、不解析
 // payload 内容（仅校验为合法 JSON 对象且长度在预算内）。
 
@@ -191,11 +191,13 @@ export function attachRelayWebSocket(
         closeConnection(old);
       }
     } else {
-      // 单 active terminal：新 terminal 配对成功后旧 terminal 收 waiting 并被关闭（§5.2）。
+      // 单 active terminal：新 terminal 配对成功后旧 terminal 收 KICKED 并关闭（§5.2）。
+      // 不能发 waiting：close 会被 transport 当网络失败退避重连，重新 auth 又被顶替，
+      // 旧版 transport（重连一次）会两端交替抢 owner；KICKED 让新旧 transport 都直接终态。
       const old = roles.terminal;
       roles.terminal = connection;
       if (old && old !== connection) {
-        send(old, { type: "pair_status_ack", pair_status: "waiting", terminal_sid: "" });
+        send(old, { type: "error", code: "KICKED" });
         closeConnection(old);
       }
     }

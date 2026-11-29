@@ -172,9 +172,27 @@ export function RemoteApp() {
   }, []);
 
   const connectionRef = useRef<RelayV3WebConnection | null>(null);
+  const transportRef = useRef<RelayV3TerminalTransport | null>(null);
+  const connectionGenerationRef = useRef(0);
+  const bootstrapFlightRef = useRef(false);
+
+  const disconnect = useCallback(() => {
+    // 代次先失效：停止旧 transport 触发的 failed/stopped 回调不能改写新连接状态。
+    connectionGenerationRef.current += 1;
+    bootstrapFlightRef.current = false;
+    sessionRef.current?.protocol.disconnect();
+    sessionRef.current = null;
+    connectionRef.current?.dispose();
+    connectionRef.current = null;
+    transportRef.current?.stop();
+    transportRef.current = null;
+    setChatReady(false);
+  }, []);
 
   const beginConnect = useCallback(
     (device: RelayV3Device) => {
+      disconnect();
+      const generation = connectionGenerationRef.current;
       setTarget(device);
       setStage("connecting");
       setConnectStage(t("connect.connecting"));
@@ -190,27 +208,45 @@ export function RemoteApp() {
         deviceSid: device.device_sid,
         devicePublicKeyB64: device.public_key,
         onState: (state) => {
+          if (generation !== connectionGenerationRef.current) return;
           if (state.phase === "matched") {
             setConnectStage(t("connect.bootstrap"));
             void runBootstrap();
           } else if (state.phase === "waiting") {
             setConnectStage(t("status.waiting"));
           } else if (state.phase === "failed") {
-            setConnectStage(
-              `${t("connect.failed")}${state.failure?.message ? `：${state.failure.message}` : ""}`,
-            );
+            const message =
+              state.failure?.kind === "session-conflict"
+                ? t("connect.takenOver")
+                : `${t("connect.failed")}${state.failure?.message ? `：${state.failure.message}` : ""}`;
+            setConnectStage(message);
           }
         },
-        onAppPayload: (payload) => connectionRef.current?.handlePayload(payload),
-        log: (message) => appendLog(message),
+        onAppPayload: (payload) => {
+          if (generation === connectionGenerationRef.current)
+            connectionRef.current?.handlePayload(payload);
+        },
+        log: (message) => {
+          // 旧 transport 在 disconnect 后仍可能异步吐一条日志（如在途 openConnection
+          // 的失败），与 onState/onAppPayload 同样按代次丢弃，避免污染新连接日志。
+          if (generation === connectionGenerationRef.current) appendLog(message);
+        },
       });
       const connection = new RelayV3WebConnection(transport);
+      transportRef.current = transport;
       connectionRef.current = connection;
       transport.start();
 
       async function runBootstrap(): Promise<void> {
+        // matched 会重复到达（本端重连后重新 auth、device 回线重连后的 pair_status_ack）。
+        // 这里防的是并发：同一连接同一时刻只允许一个在飞 bootstrap，重复 matched 不叠加。
+        // 重连后的再次 matched 必须重新 bootstrap 恢复——device 侧在 terminal 断开时会
+        // 释放全部 bridge（disposeAllBridges("terminal-waiting")），旧 bridge 不可复用。
+        if (bootstrapFlightRef.current || generation !== connectionGenerationRef.current) return;
+        bootstrapFlightRef.current = true;
         try {
           const bootstrap = await connection.bootstrap(`web_${randomUUID()}`);
+          if (generation !== connectionGenerationRef.current) return;
           const bridgeable = bootstrap.workspaces.filter((workspace) => workspace.bridgeable);
           const workspace = bridgeable[0] ?? bootstrap.workspaces[0];
           if (!workspace) {
@@ -219,38 +255,44 @@ export function RemoteApp() {
           }
           setConnectStage(t("chat.bridgePending"));
           const bridge = await connection.openWorkspaceBridge(workspace.workspace_key);
+          if (generation !== connectionGenerationRef.current) return;
           const protocol = new MessagePortProtocol(bridge.port);
           const client = new ChannelClient(protocol);
+          // 重 bootstrap 覆盖旧会话前先断开旧 protocol：能走到这里说明旧 bridge 已被
+          // device 侧释放，不清理会遗留孤儿 adapter/client 继续收帧。disconnect 只做
+          // 本地移除监听与 close，对已死的旧 bridge 不发消息、不抛错。
+          sessionRef.current?.protocol.disconnect();
           sessionRef.current = { transport, connection, client, protocol };
           catalog.rememberDevice(device.device_sid, device.device_mid);
           appendLog(`bridge ready: ${workspace.workspace_key} (gen ${bridge.bridgeGeneration})`);
           setChatReady(true);
           setStage("chat");
         } catch (error) {
-          appendLog(
-            `bootstrap/bridge failed: ${error instanceof Error ? error.message : String(error)}`,
-          );
-          setConnectStage(t("connect.failed"));
+          if (generation === connectionGenerationRef.current) {
+            appendLog(
+              `bootstrap/bridge failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+            // transport 已上报失败（如被顶替的 session-conflict）时，失败分支的文案才是
+            // 根因；bootstrap 的失败只是连锁结果，不覆盖（否则「已被接管」会被冲成
+            // 泛化的「连接失败」）。
+            if (transport.getState().phase !== "failed") setConnectStage(t("connect.failed"));
+          }
+        } finally {
+          if (generation === connectionGenerationRef.current) bootstrapFlightRef.current = false;
         }
       }
     },
-    [relayOrigin, t, appendLog, catalog],
+    [relayOrigin, t, appendLog, catalog, disconnect],
   );
   const beginConnectRef = useRef(beginConnect);
   beginConnectRef.current = beginConnect;
 
-  const disconnect = useCallback(() => {
-    sessionRef.current?.protocol.disconnect();
-    sessionRef.current = null;
-    connectionRef.current?.dispose();
-    connectionRef.current = null;
-    setChatReady(false);
-  }, []);
-
   useEffect(() => {
     return () => {
+      connectionGenerationRef.current += 1;
       sessionRef.current?.protocol.disconnect();
       connectionRef.current?.dispose();
+      transportRef.current?.stop();
     };
   }, []);
 

@@ -14,9 +14,7 @@ describe("agent prompt copy", () => {
 
     // 顺序：identity → Dynamic Behavior → Session Guidance → Context Management。
     expect(body.indexOf("你是一个交互式 ZCode 智能体")).toBeGreaterThanOrEqual(0);
-    expect(body.indexOf("你是一个交互式 ZCode 智能体")).toBeLessThan(
-      body.indexOf("# 与用户沟通"),
-    );
+    expect(body.indexOf("你是一个交互式 ZCode 智能体")).toBeLessThan(body.indexOf("# 与用户沟通"));
     expect(body.indexOf("# 与用户沟通")).toBeLessThan(body.indexOf("# 会话专项指导"));
     expect(body.indexOf("# 会话专项指导")).toBeLessThan(body.indexOf("# 上下文管理"));
     // 组成段逐段在场。
@@ -28,6 +26,15 @@ describe("agent prompt copy", () => {
     // 环境事实段不属于可覆盖正文。
     expect(body).not.toContain("# 环境");
     expect(body).not.toContain("# 记忆（Memory）");
+  });
+
+  it("requires evidence-first diagnosis for user-reported bugs", () => {
+    const body = composeDefaultAgentPromptBody();
+
+    expect(body).toContain("用户报告 bug 时，先检查自己的代码、构建产物、配置和可获得的运行证据");
+    expect(body).toContain("主动排除自身实现问题");
+    expect(body).toContain("线上环境差异本身也可能是真实 bug");
+    expect(body).toContain("才提出明确、具体的问题或索取某个命令输出");
   });
 
   it("can exclude the session guidance section", () => {

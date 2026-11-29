@@ -396,6 +396,12 @@ export class RelayV3TransportCore {
         this.dispose({ kind: "auth-failed", message: message.message });
         return;
       case "KICKED": {
+        // terminal 被新控制端顶替：立即终态，不自动抢回 owner；否则两端会交替重连。
+        // device 的 KICKED 仍按既有窗口重连一次，兼容被控端重启替换连接。
+        if (this.options.role === "terminal") {
+          this.dispose({ kind: "session-conflict", message: message.message ?? "replaced" });
+          return;
+        }
         const now = this.timing.now();
         if (
           this.lastKickedAt !== undefined &&

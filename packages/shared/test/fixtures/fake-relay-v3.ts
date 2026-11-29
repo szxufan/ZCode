@@ -304,7 +304,11 @@ export async function createFakeRelayV3(options: FakeRelayV3Options = {}) {
       const parsed = parseRelayV3HttpRequest("relayToken", body);
       if (!parsed) return reply(200, null, CODES.WRONG_PARAM, "parameter error");
       const token = randomBytes(16).toString("base64url");
-      tokens.set(token, { accountId: session.accountId, role: parsed.role, expiresAt: now() + 60_000 });
+      tokens.set(token, {
+        accountId: session.accountId,
+        role: parsed.role,
+        expiresAt: now() + 60_000,
+      });
       return reply(200, { token, expires_in: 60 });
     }
     if (path === RELAY_V3_HTTP.deviceAuthRequest.path && request.method === "POST") {
@@ -456,11 +460,11 @@ export async function createFakeRelayV3(options: FakeRelayV3Options = {}) {
               old.socket.close();
             }
           } else {
-            // 单 active terminal：新 terminal 配对成功后旧 terminal 收 waiting 并被关闭（§5.2）。
+            // 单 active terminal：新 terminal 配对成功后旧 terminal 收 KICKED 并关闭（§5.2）。
             const old = roles.terminal;
             roles.terminal = connection;
             if (old && old !== connection) {
-              send(old, { type: "pair_status_ack", pair_status: "waiting", terminal_sid: "" });
+              send(old, { type: "error", code: "KICKED" });
               old.socket.close();
             }
           }
@@ -473,9 +477,7 @@ export async function createFakeRelayV3(options: FakeRelayV3Options = {}) {
               pair_status,
               terminal_sid:
                 connection.role === "terminal" ? connection.terminalSid : other.terminalSid,
-              ...(connection.role === "terminal"
-                ? { terminal_public_key: terminalPublicKey }
-                : {}),
+              ...(connection.role === "terminal" ? { terminal_public_key: terminalPublicKey } : {}),
             });
           }
           send(connection, {
