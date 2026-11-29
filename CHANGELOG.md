@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.0.8](https://github.com/szxufan/ZCode/compare/v4.0.7...v4.0.8) (2026-11-29)
+
+### Bug Fixes
+
+* **relay-server:** 修复镜像静态目录路径 ([95ba927](https://github.com/szxufan/ZCode/commit/95ba927cd22b495dbdd7f8d82cec8800b82e7380))
+
+* **relay:** terminal 被顶替改发 KICKED 直接终态，不再自动重连抢 owner ([1f35564](https://github.com/szxufan/ZCode/commit/1f355645aa3f716d7880e7d8dc8ada9dbd95509c))
+
 ## [4.0.7](https://github.com/szxufan/ZCode/compare/v4.0.6...v4.0.7) (2026-11-28)
 
 ### Bug Fixes
