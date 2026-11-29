@@ -47,4 +47,15 @@ describe("relay-server Dockerfile", () => {
     expect(stage).toContain(copyTsconfig);
     expect(stage.indexOf(copyTsconfig)).toBeLessThan(stage.indexOf(build));
   });
+
+  it("runtime 的 web 产物目录与 RELAY_STATIC_DIR 一致", async () => {
+    const dockerfile = await readFile(dockerfilePath, "utf8");
+    const stage = getStage(dockerfile, "runtime");
+    const env = stage.match(/^ENV RELAY_STATIC_DIR=(\S+)/m)?.[1];
+    const destination = stage.match(/^COPY --from=build-web \S+ (\S+)/m)?.[1];
+
+    // WORKDIR 是 /app，相对目标 ./static 会落到 /app/static，而服务读取 /static。
+    expect(env).toBeTruthy();
+    expect(destination).toBe(env);
+  });
 });

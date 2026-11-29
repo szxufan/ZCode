@@ -52,7 +52,7 @@ ENV NODE_ENV=production
 ENV RELAY_STATIC_DIR=/static
 COPY --from=deps-relay /app ./
 COPY --from=build-relay /app/relay-server/dist ./relay-server/dist
-COPY --from=build-web /app/packages/web/dist ./static
+COPY --from=build-web /app/packages/web/dist /static
 # 仅暴露 TLS 终结由反向代理承担（Caddy 样例见 README）；容器内为明文 HTTP。
 EXPOSE 8080
 CMD ["node", "relay-server/dist/server.js"]
