@@ -16,11 +16,19 @@ export interface UseRelayV3TerminalResult {
   listError: string | null;
   refreshing: boolean;
   refresh: () => Promise<void>;
-  connect: (deviceSid: string) => Promise<{ ok: boolean; message?: string }>;
+  connect: (
+    deviceSid: string,
+    pairingSecret: string,
+    devicePublicKey: string,
+    expectedFingerprint?: string,
+  ) => Promise<{ ok: boolean; reason?: string; message?: string }>;
   disconnect: () => Promise<void>;
-  openWorkspace: (
-    workspaceKey: string,
-  ) => Promise<{ ok: boolean; bridgeSessionId?: string; bridgeGeneration?: number; message?: string }>;
+  openWorkspace: (workspaceKey: string) => Promise<{
+    ok: boolean;
+    bridgeSessionId?: string;
+    bridgeGeneration?: number;
+    message?: string;
+  }>;
 }
 
 export function useRelayV3Terminal(): UseRelayV3TerminalResult {
@@ -56,8 +64,24 @@ export function useRelayV3Terminal(): UseRelayV3TerminalResult {
   }, [platform]);
 
   const connect = useCallback(
-    async (deviceSid: string) => {
-      return (await platform.relayV3TerminalConnect?.(deviceSid)) ?? { ok: false, message: "unavailable" };
+    async (
+      deviceSid: string,
+      pairingSecret: string,
+      devicePublicKey: string,
+      expectedFingerprint?: string,
+    ) => {
+      return (
+        (await platform.relayV3TerminalConnect?.(
+          deviceSid,
+          pairingSecret,
+          devicePublicKey,
+          expectedFingerprint,
+        )) ?? {
+          ok: false,
+          reason: "unavailable",
+          message: "unavailable",
+        }
+      );
     },
     [platform],
   );

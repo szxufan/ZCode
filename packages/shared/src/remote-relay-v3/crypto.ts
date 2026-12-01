@@ -1,5 +1,6 @@
 import { gcm } from "@noble/ciphers/aes";
 import { x25519 } from "@noble/curves/ed25519";
+import { hmac } from "@noble/hashes/hmac";
 import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
 
@@ -17,6 +18,9 @@ import {
 
 export const RELAY_V3_KDF_SALT = "ZCode Relay V3 device key v1";
 const RELAY_V3_KID_DOMAIN = "ZCode Relay V3 kid v1";
+const RELAY_V3_PAIRING_PROOF_DOMAIN = "ZCode Relay V3 pairing proof v1";
+export const RELAY_V3_PAIRING_SECRET_BYTES = 32;
+const RELAY_V3_PAIRING_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 export const RELAY_V3_PUBLIC_KEY_BYTES = 32;
 export const RELAY_V3_NONCE_BYTES = 12;
 export const RELAY_V3_SESSION_KEY_BYTES = 32;
@@ -55,6 +59,92 @@ export function generateRelayV3KeyPair(): RelayV3KeyPair {
   const privateKey = new Uint8Array(RELAY_V3_PUBLIC_KEY_BYTES);
   crypto.getRandomValues(privateKey);
   return { privateKey, publicKey: x25519.getPublicKey(privateKey) };
+}
+
+/** 校验 32-byte base64url pairing secret 格式；不判断该 secret 是否属于目标端。 */
+export function isValidRelayV3PairingSecret(value: string): boolean {
+  if (!RELAY_V3_PAIRING_SECRET_PATTERN.test(value)) return false;
+  try {
+    const decoded = decodeRelayV3Base64Url(value);
+    return (
+      decoded.length === RELAY_V3_PAIRING_SECRET_BYTES && encodeRelayV3Base64Url(decoded) === value
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** 生成被控端到控制端带外分发的 pairing secret；仅内存保存，不经 relay。 */
+export function generateRelayV3PairingSecret(): string {
+  const secret = new Uint8Array(RELAY_V3_PAIRING_SECRET_BYTES);
+  crypto.getRandomValues(secret);
+  return encodeRelayV3Base64Url(secret);
+}
+
+/**
+ * 计算 terminal 准入 proof：secret 不上 wire，proof 绑定目标 SID 与 terminal 公钥。
+ * 这使 relay 不能把一次合法 proof 挪用到自己选择的公钥上。
+ */
+export function computeRelayV3PairingProof(
+  secret: string,
+  deviceSid: string,
+  terminalPublicKeyB64: string,
+): string | null {
+  if (!isValidRelayV3PairingSecret(secret)) return null;
+  try {
+    const secretBytes = decodeRelayV3Base64Url(secret);
+    const terminalPublicKey = decodeRelayV3Base64Url(terminalPublicKeyB64);
+    if (terminalPublicKey.length !== RELAY_V3_PUBLIC_KEY_BYTES) return null;
+    const sidBytes = new TextEncoder().encode(deviceSid);
+    const message = new Uint8Array(
+      RELAY_V3_PAIRING_PROOF_DOMAIN.length + 1 + sidBytes.length + 1 + terminalPublicKey.length,
+    );
+    let offset = 0;
+    for (const chunk of [
+      new TextEncoder().encode(RELAY_V3_PAIRING_PROOF_DOMAIN),
+      new Uint8Array([0]),
+      sidBytes,
+      new Uint8Array([0]),
+      terminalPublicKey,
+    ]) {
+      message.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return encodeRelayV3Base64Url(hmac(sha256, secretBytes, message));
+  } catch {
+    return null;
+  }
+}
+
+/** 被控端在进入 matched 前校验 proof；缺失/畸形/不匹配都返回 false。 */
+export function verifyRelayV3PairingProof(
+  secret: string,
+  deviceSid: string,
+  terminalPublicKeyB64: string,
+  pairingProof: string | undefined,
+): boolean {
+  if (!pairingProof || !RELAY_V3_PAIRING_SECRET_PATTERN.test(pairingProof)) return false;
+  const expected = computeRelayV3PairingProof(secret, deviceSid, terminalPublicKeyB64);
+  if (!expected) return false;
+  try {
+    const actual = decodeRelayV3Base64Url(pairingProof);
+    const expectedBytes = decodeRelayV3Base64Url(expected);
+    if (actual.length !== RELAY_V3_PAIRING_SECRET_BYTES) return false;
+    // 拒绝 Base64URL 的非规范末位别名；MAC 比较固定长度、不提前返回。
+    if (encodeRelayV3Base64Url(actual) !== pairingProof) return false;
+    return constantTimeEqual(actual, expectedBytes);
+  } catch {
+    return false;
+  }
+}
+
+function constantTimeEqual(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    difference |= (left[index] ?? 0) ^ (right[index] ?? 0);
+  }
+  return difference === 0;
 }
 
 function isAllZero(bytes: Uint8Array): boolean {

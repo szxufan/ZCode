@@ -55,6 +55,9 @@ export function DeviceListPage({
           </button>
         </div>
       </div>
+      <p className="error-text" data-testid="devices-browser-warning">
+        {t("devices.browserSecurityWarning")}
+      </p>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <h1 className="section-title">{t("devices.title")}</h1>
         <button

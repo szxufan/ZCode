@@ -4,16 +4,19 @@ import { MessageChannelMain } from "electron";
 import WebSocket from "ws";
 
 import {
+  computeRelayV3PairingProof,
   decodeRelayV3Base64Url,
   decodeRelayV3BridgePortMessage,
   deriveRelayV3SessionKey,
   encodeRelayV3Base64Url,
   encodeRelayV3BridgePortMessage,
   generateRelayV3KeyPair,
+  isValidRelayV3PairingSecret,
   parseRelayV3AppPayload,
   parseRelayV3RpcFrame,
   parseRelayV3RpcFrameAck,
   relayV3BridgePortEventToMessage,
+  relayV3DeviceFingerprint,
   RELAY_V3_WS_PATH,
   relayV3KeyId,
   RelayV3AcknowledgedRpc,
@@ -69,6 +72,14 @@ export class RelayV3TerminalManager {
     { adapter: RelayV3AcknowledgedRpc; port: MessagePortLike }
   >();
   private transportCore: RelayV3TransportCore | null = null;
+  private connectQueue: Promise<void> = Promise.resolve();
+  private connectRequestId = 0;
+  private connectionGeneration = 0;
+  private pendingConnection: {
+    resolve: () => void;
+    reject: (error: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
   private devicePublicKeyB64: string | null = null;
   private keyPair = generateRelayV3KeyPair();
   private pendingBootstrap: ((workspaces: RelayV3WorkspaceSummary[]) => void) | null = null;
@@ -117,30 +128,56 @@ export class RelayV3TerminalManager {
     return client.request("list", { bearer: access });
   }
 
-  /** 列表→按 SID 连接的便捷入口（IPC 用；公钥从列表取，§4.2）。 */
-  async connectByDeviceSid(deviceSid: string): Promise<void> {
+  /** 列表→按 SID 连接；实际握手固定使用 UI 已核验的公钥，不能二次信任目录结果。 */
+  async connectByDeviceSid(
+    deviceSid: string,
+    pairingSecret: string,
+    devicePublicKeyB64: string,
+    expectedFingerprint?: string,
+  ): Promise<void> {
+    // 取消 token 必须覆盖列表请求本身，disconnect/切 endpoint 不能等列表返回后再被绕过。
+    const requestId = ++this.connectRequestId;
     const devices = await this.listDevices();
+    if (requestId !== this.connectRequestId) throw new Error("terminal connect cancelled");
     const device = devices.find((item) => item.device_sid === deviceSid && item.online);
-    if (!device) {
-      throw new Error(`device offline or not found: ${deviceSid}`);
+    if (!device) throw new Error(`device offline or not found: ${deviceSid}`);
+    const actualFingerprint = relayV3DeviceFingerprint(devicePublicKeyB64);
+    if (!actualFingerprint) throw new Error("invalid public key");
+    if (expectedFingerprint && actualFingerprint !== expectedFingerprint.toLowerCase()) {
+      throw new Error("public key fingerprint mismatch");
     }
-    await this.connect(device);
+    await this.connect({ ...device, public_key: devicePublicKeyB64 }, pairingSecret, requestId);
   }
 
-  /** 连接目标设备（terminal 角色，一次性密钥对；断开重连重新生成，§4.2）。 */
+  /** 串行连接，避免并发调用创建多个未被引用的 transportCore。 */
   async connect(
     device: Pick<RelayV3Device, "device_sid" | "device_mid" | "public_key" | "meta">,
+    pairingSecret: string,
+    requestId = ++this.connectRequestId,
   ): Promise<void> {
+    const run = this.connectQueue.then(() => {
+      if (requestId !== this.connectRequestId) throw new Error("terminal connect cancelled");
+      return this.connectNow(device, pairingSecret, requestId);
+    });
+    this.connectQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async connectNow(
+    device: Pick<RelayV3Device, "device_sid" | "device_mid" | "public_key" | "meta">,
+    pairingSecret: string,
+    requestId: number,
+  ): Promise<void> {
+    if (!isValidRelayV3PairingSecret(pairingSecret)) throw new Error("invalid pairing secret");
     const ownDeviceMid = this.options.getOwnDeviceMid();
     if (ownDeviceMid && device.device_mid === ownDeviceMid) {
       throw new Error("cannot connect to this device");
     }
-    await this.disconnect();
+    const generation = ++this.connectionGeneration;
+    await this.disconnectNow();
+    if (requestId !== this.connectRequestId) throw new Error("terminal connect cancelled");
     const baseUrl = this.options.getRelayConfig().endpointOrigin;
-    if (!baseUrl) {
-      this.setPhase("error", { message: "relay endpoint not configured" });
-      return;
-    }
+    if (!baseUrl) throw new Error("relay endpoint not configured");
     this.target = {
       deviceSid: device.device_sid,
       name: device.meta?.name ?? null,
@@ -150,27 +187,56 @@ export class RelayV3TerminalManager {
     this.keyPair = generateRelayV3KeyPair();
     const devicePublicKey = decodeRelayV3Base64Url(device.public_key);
     this.setPhase("connecting");
-    this.transportCore = new RelayV3TransportCore({
+    const core = new RelayV3TransportCore({
       role: "terminal",
       kid: relayV3KeyId(devicePublicKey),
       log: (event, fields) => this.options.logger.debug(`relay-v3-terminal:${event}`, fields),
       openConnection: () => this.openSocket(baseUrl),
-      buildAuthInit: () => ({
-        type: "auth_init",
-        device_sid: device.device_sid,
-        terminal_public_key: encodeRelayV3Base64Url(this.keyPair.publicKey),
-      }),
-      // terminal 建连前已知目标设备公钥（设备列表 HTTP，§4.2）。
+      buildAuthInit: () => {
+        const pairingProof = computeRelayV3PairingProof(
+          pairingSecret,
+          device.device_sid,
+          encodeRelayV3Base64Url(this.keyPair.publicKey),
+        );
+        if (!pairingProof) throw new Error("invalid pairing secret");
+        return {
+          type: "auth_init",
+          device_sid: device.device_sid,
+          terminal_public_key: encodeRelayV3Base64Url(this.keyPair.publicKey),
+          pairing_proof: pairingProof,
+        };
+      },
       deriveSessionKey: () => deriveRelayV3SessionKey(this.keyPair.privateKey, devicePublicKey),
-      onState: (state) => this.handleState(state),
-      onAppPayload: (payload) => this.handlePayload(payload),
+      onState: (state) => {
+        if (generation === this.connectionGeneration) this.handleState(state);
+      },
+      onAppPayload: (payload) => {
+        if (generation === this.connectionGeneration) this.handlePayload(payload);
+      },
       onProtocolFault: (kind) =>
         this.options.logger.warn("relay-v3 terminal protocol fault", { kind }),
     });
-    this.transportCore.start();
+    this.transportCore = core;
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.failConnection(new Error("terminal connection timeout"));
+      }, 20_000);
+      this.pendingConnection = { resolve, reject, timer };
+      try {
+        core.start();
+      } catch (error) {
+        this.failConnection(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
   }
 
   async disconnect(): Promise<void> {
+    this.connectRequestId += 1;
+    this.connectionGeneration += 1;
+    await this.disconnectNow();
+  }
+
+  private async disconnectNow(): Promise<void> {
     this.transportCore?.stop();
     this.transportCore = null;
     for (const bridge of this.bridges.values()) {
@@ -181,9 +247,33 @@ export class RelayV3TerminalManager {
     this.pendingBootstrap = null;
     this.pendingBridge?.reject(new Error("terminal disconnected"));
     this.pendingBridge = null;
+    this.pendingConnection?.reject(new Error("terminal disconnected"));
+    if (this.pendingConnection) clearTimeout(this.pendingConnection.timer);
+    this.pendingConnection = null;
     this.target = null;
+    this.devicePublicKeyB64 = null;
     this.workspaces = [];
     this.setPhase("idle");
+  }
+
+  private failConnection(error: Error): void {
+    this.connectionGeneration += 1;
+    this.transportCore?.stop();
+    this.transportCore = null;
+    this.pendingConnection?.reject(error);
+    if (this.pendingConnection) clearTimeout(this.pendingConnection.timer);
+    this.pendingConnection = null;
+    this.devicePublicKeyB64 = null;
+    this.pendingBootstrap = null;
+    this.pendingBridge?.reject(error);
+    this.pendingBridge = null;
+    for (const bridge of this.bridges.values()) {
+      bridge.adapter.dispose();
+      bridge.port.close();
+    }
+    this.bridges.clear();
+    this.workspaces = [];
+    this.setPhase("error", { message: error.message });
   }
 
   /** matched 后取目标设备 workspace 列表（bootstrap）。 */
@@ -263,18 +353,21 @@ export class RelayV3TerminalManager {
     }
     if (state.phase === "matched") {
       this.setPhase("active");
-      // 手机端在配对后显式 bootstrap；桌面端也必须主动取目标工作区，否则 UI 永远只有 active 状态。
-      void this.fetchWorkspaces().catch((error: unknown) => {
-        this.options.logger.warn("relay-v3 terminal bootstrap failed", {
-          error: error instanceof Error ? error.message : String(error),
+      // relay 的 matched 只表示路由配对；目标 device 只有通过 proof 校验后才会返回
+      // 加密 bootstrap-response，因此连接命令以该响应作为真实准入成功边界。
+      void this.fetchWorkspaces()
+        .then(() => {
+          this.pendingConnection?.resolve();
+          if (this.pendingConnection) clearTimeout(this.pendingConnection.timer);
+          this.pendingConnection = null;
+        })
+        .catch((error: unknown) => {
+          this.failConnection(error instanceof Error ? error : new Error(String(error)));
         });
-      });
       return;
     }
     if (state.phase === "failed") {
-      const message = state.failure?.message;
-      // 后到者优先替旧、退避耗尽等按可恢复处理：控制端 UI 可重连（§6.5）。
-      this.setPhase("error", message ? { message } : undefined);
+      this.failConnection(new Error(state.failure?.message ?? "terminal connection failed"));
     }
   }
 

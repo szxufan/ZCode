@@ -1503,6 +1503,7 @@ const koKR: Record<string, string> = {
   // Welcome / Login
   "login.relay.title": "릴레이 계정 연결",
   "login.relay.description": "릴레이 계정으로 로그인하여 ZCode를 시작하세요",
+  "login.relay.skip": "건너뛰기",
   "login.oauth.regionTag.zai": "글로벌",
   "login.oauth.regionTag.bigmodel": "CN",
   "settings.onboardingDescription":

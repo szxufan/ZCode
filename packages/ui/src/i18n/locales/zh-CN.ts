@@ -1765,6 +1765,7 @@ const zhCN: Record<string, string> = {
   "login.relay.title": "连接远控账号",
   "login.copyright": "© 2026 北京智谱华章科技股份有限公司",
   "login.relay.description": "使用 relay 账号登录，开始使用 ZCode",
+  "login.relay.skip": "跳过",
   "login.credentialStore.description": "凭据文件已损坏。可先备份原件，再建立空的凭据存储。",
   "login.credentialStore.restore": "备份并重建凭据",
   "login.credentialStore.confirm":
@@ -8472,6 +8473,18 @@ const zhCN: Record<string, string> = {
   "settings.remoteControl.phase.waiting": "等待手机连接",
   "settings.remoteControl.phase.active": "已连接",
   "settings.remoteControl.phase.error": "连接失败",
+  "settings.remoteControl.pairing.title": "桌面互控配对密钥",
+  "settings.remoteControl.pairing.requireProof": "要求 pairing proof",
+  "settings.remoteControl.pairing.requireProofHint":
+    "开启后只接受带有效配对证明的桌面控制端；手机浏览器将被拒绝。",
+  "settings.remoteControl.pairing.insecureWarning":
+    "当前允许未校验终端：恶意 relay 可伪造客户端并读取控制数据。仅在需要兼容手机浏览器时临时开启。",
+  "settings.remoteControl.pairing.secret": "配对密钥",
+  "settings.remoteControl.pairing.hint": "启动远程控制后显示配对密钥，可复制给桌面控制端。",
+  "settings.remoteControl.pairing.copy": "复制密钥",
+  "settings.remoteControl.pairing.copied": "已复制配对密钥",
+  "settings.remoteControl.pairing.copyFailed": "复制失败，请手动选中上方密钥。",
+  "settings.remoteControl.pairing.settingFailed": "配对证明设置保存失败，请重试。",
   "settings.remoteControl.qr.title": "扫码连接",
   "settings.remoteControl.qr.alt": "远程控制二维码",
   "settings.remoteControl.qr.hint": "启动远程控制后显示二维码，用手机浏览器扫码即可控制本机。",
@@ -8495,6 +8508,12 @@ const zhCN: Record<string, string> = {
     "从对方电脑带外获取指纹并填入；填写后仅连接指纹一致的设备。",
   "settings.remoteControl.terminal.keyMismatch":
     "公钥指纹不一致，已拒绝连接。请确认目标电脑，防止中间人攻击。",
+  "settings.remoteControl.terminal.pairingSecret": "目标电脑配对密钥",
+  "settings.remoteControl.terminal.pairingSecretPlaceholder": "粘贴 43 字符配对密钥",
+  "settings.remoteControl.terminal.pairingSecretHint":
+    "从目标电脑设置页复制配对密钥；它用于向目标证明本控制端身份。",
+  "settings.remoteControl.terminal.invalidPairingSecret": "配对密钥格式无效，请重新复制。",
+  "settings.remoteControl.terminal.connectFailed": "连接失败，请确认配对密钥与目标状态。",
   "settings.remoteControl.terminal.confirmTitle": "连接到 {name}",
   "settings.remoteControl.terminal.confirmConnect": "确认连接",
   "settings.remoteControl.terminal.open": "打开",

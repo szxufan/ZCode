@@ -23,10 +23,16 @@ export interface UseRelayV3RemoteControlResult {
   sendCode: (phone: string) => Promise<RelayV3AccountActionResult>;
   login: (phone: string, code: string) => Promise<RelayV3AccountActionResult>;
   logout: () => Promise<RelayV3AccountActionResult>;
-  start: (target: { workspacePath: string; workspaceIdentity?: string }) => Promise<{ accepted: boolean; reason?: string }>;
+  start: (target: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+  }) => Promise<{ accepted: boolean; reason?: string }>;
   stop: () => Promise<void>;
   /** 提交 relay 服务器地址原始输入；归一化、校验与切换善后都在 main（设计 §3.5）。 */
   configureEndpoint: (rawOrigin: string) => Promise<RelayV3ConfigureEndpointResult>;
+  setRequirePairingProof: (required: boolean) => Promise<{ ok: boolean }>;
+  /** 记录欢迎页登录门禁跳过标志；main 持久化并广播，门禁据此放行（docs/ui/relay-login.md §2）。 */
+  dismissLoginGate: () => Promise<{ ok: boolean }>;
   cooldownRemainingMs: number;
 }
 
@@ -109,17 +115,14 @@ export function useRelayV3RemoteControl(): UseRelayV3RemoteControlResult {
     [platform],
   );
 
-  const logout = useCallback(
-    async (): Promise<RelayV3AccountActionResult> => {
-      return (
-        (await platform.relayV3Logout?.()) ?? {
-          ok: false,
-          message: "relay v3 bridge unavailable",
-        }
-      );
-    },
-    [platform],
-  );
+  const logout = useCallback(async (): Promise<RelayV3AccountActionResult> => {
+    return (
+      (await platform.relayV3Logout?.()) ?? {
+        ok: false,
+        message: "relay v3 bridge unavailable",
+      }
+    );
+  }, [platform]);
 
   const start = useCallback(
     async (target: { workspacePath: string; workspaceIdentity?: string }) => {
@@ -153,6 +156,17 @@ export function useRelayV3RemoteControl(): UseRelayV3RemoteControlResult {
     [platform],
   );
 
+  const setRequirePairingProof = useCallback(
+    async (required: boolean): Promise<{ ok: boolean }> => {
+      return (await platform.relayV3SetRequirePairingProof?.(required)) ?? { ok: false };
+    },
+    [platform],
+  );
+
+  const dismissLoginGate = useCallback(async (): Promise<{ ok: boolean }> => {
+    return (await platform.relayV3DismissLoginGate?.()) ?? { ok: false };
+  }, [platform]);
+
   return {
     supported,
     endpointSupported,
@@ -164,6 +178,8 @@ export function useRelayV3RemoteControl(): UseRelayV3RemoteControlResult {
     start,
     stop,
     configureEndpoint,
+    setRequirePairingProof,
+    dismissLoginGate,
     cooldownRemainingMs,
   };
 }

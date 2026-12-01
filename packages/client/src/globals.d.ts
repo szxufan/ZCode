@@ -152,7 +152,9 @@ declare global {
       >;
       /** Relay V3 远控（device）：订阅状态变化，返回 disposer */
       onRelayV3StatusChanged?(
-        handler: (status: import("@zcode/shared/remote-relay-v3/desktop.js").RelayV3DesktopStatus) => void,
+        handler: (
+          status: import("@zcode/shared/remote-relay-v3/desktop.js").RelayV3DesktopStatus,
+        ) => void,
       ): () => void;
       /** Relay V3 远控（device）：发送短信验证码 */
       relayV3SendSmsCode?(
@@ -180,14 +182,23 @@ declare global {
       relayV3ConfigureEndpoint?(
         rawOrigin: string,
       ): Promise<import("@zcode/shared/remote-relay-v3/desktop.js").RelayV3ConfigureEndpointResult>;
+      /** Relay V3 远控（device）：原子更新本机 pairing proof 策略 */
+      relayV3SetRequirePairingProof?(required: boolean): Promise<{ ok: boolean }>;
+      /** Relay V3 远控（device）：记录欢迎页登录门禁已被跳过（持久化，登出不重置） */
+      relayV3DismissLoginGate?(): Promise<{ ok: boolean }>;
       /** Relay V3 控制端（P4）：列同账号可控制设备 */
       relayV3TerminalList?(): Promise<{
         ok: boolean;
         devices?: import("@zcode/shared/remote-relay-v3").RelayV3Device[];
         message?: string;
       }>;
-      /** Relay V3 控制端：连接目标设备（terminal 角色） */
-      relayV3TerminalConnect?(deviceSid: string): Promise<{ ok: boolean; message?: string }>;
+      /** Relay V3 控制端：连接目标设备（terminal 角色，需带外 pairing secret） */
+      relayV3TerminalConnect?(
+        deviceSid: string,
+        pairingSecret: string,
+        devicePublicKey: string,
+        expectedFingerprint?: string,
+      ): Promise<{ ok: boolean; reason?: string; message?: string }>;
       /** Relay V3 控制端：断开控制连接 */
       relayV3TerminalDisconnect?(): Promise<void>;
       /** Relay V3 控制端：打开目标 workspace bridge */
@@ -199,10 +210,14 @@ declare global {
       }>;
       /** Relay V3 控制端：订阅控制状态变化，返回 disposer */
       onRelayV3TerminalStatusChanged?(
-        handler: (status: import("@zcode/shared/remote-relay-v3/desktop.js").RelayV3TerminalStatus) => void,
+        handler: (
+          status: import("@zcode/shared/remote-relay-v3/desktop.js").RelayV3TerminalStatus,
+        ) => void,
       ): () => void;
       /** Relay V3 设备授权（R4 §5.5）：按 user_code 批准 headless 设备 */
-      relayV3DeviceAuthApprove?(userCode: string): Promise<
+      relayV3DeviceAuthApprove?(
+        userCode: string,
+      ): Promise<
         | { ok: true; fingerprint: string; deviceSid: string }
         | { ok: false; message?: string; businessCode?: number }
       >;

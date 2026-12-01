@@ -32,6 +32,8 @@ interface Connection {
   role: RelayV3Role;
   deviceSid?: string;
   terminalSid: string;
+  terminalPublicKey?: string;
+  pairingProof?: string;
   meta: RelayV3Meta;
   presenceMeta: { meta: Record<string, unknown> };
   authed: boolean;
@@ -157,6 +159,8 @@ export function attachRelayWebSocket(
     // 角色与 auth_init 形态必须匹配（token 绑定角色，§5.2）。
     const terminalPublicKey =
       "terminal_public_key" in parsed ? parsed.terminal_public_key : undefined;
+    // relay 不理解 proof，只原样转发给 device；secret 与校验都留在端侧。
+    const pairingProof = "pairing_proof" in parsed ? parsed.pairing_proof : undefined;
     if (connection.role === "terminal" && !terminalPublicKey) {
       send(connection, { type: "error", code: "WRONG_PARAM" });
       closeConnection(connection);
@@ -168,6 +172,10 @@ export function attachRelayWebSocket(
       return;
     }
     connection.deviceSid = parsed.device_sid;
+    if (connection.role === "terminal") {
+      connection.terminalPublicKey = terminalPublicKey;
+      connection.pairingProof = pairingProof;
+    }
     connection.authed = true;
     clearTimeout(connection.handshakeTimer);
     if ("meta" in parsed && parsed.meta) {
@@ -205,6 +213,13 @@ export function attachRelayWebSocket(
 
     const other = peer(connection);
     const pairStatus = other ? "matched" : "waiting";
+    // 先完成新连接自身握手，再发 matched 通知，避免 device 先 matched 后被 auth_ack 降级。
+    send(connection, {
+      type: "auth_ack",
+      device_sid: parsed.device_sid,
+      terminal_sid: connection.terminalSid,
+      pair_status: pairStatus,
+    });
     if (other) {
       if (connection.role === "terminal") {
         send(other, {
@@ -212,6 +227,7 @@ export function attachRelayWebSocket(
           pair_status: "matched",
           terminal_sid: connection.terminalSid,
           terminal_public_key: terminalPublicKey!,
+          ...(pairingProof ? { pairing_proof: pairingProof } : {}),
         });
       } else {
         send(other, {
@@ -219,14 +235,18 @@ export function attachRelayWebSocket(
           pair_status: "matched",
           terminal_sid: other.terminalSid,
         });
+        // device 后上线时也要立即拿到 terminal 的公钥/proof，不能等首次心跳。
+        if (other.terminalPublicKey) {
+          send(connection, {
+            type: "pair_status_ack",
+            pair_status: "matched",
+            terminal_sid: other.terminalSid,
+            terminal_public_key: other.terminalPublicKey,
+            ...(other.pairingProof ? { pairing_proof: other.pairingProof } : {}),
+          });
+        }
       }
     }
-    send(connection, {
-      type: "auth_ack",
-      device_sid: parsed.device_sid,
-      terminal_sid: connection.terminalSid,
-      pair_status: pairStatus,
-    });
   };
 
   const handleMessage = (connection: Connection, data: unknown, isBinary: boolean) => {
@@ -260,6 +280,12 @@ export function attachRelayWebSocket(
         pair_status: other ? "matched" : "waiting",
         terminal_sid:
           connection.role === "device" ? (terminal?.terminalSid ?? "") : connection.terminalSid,
+        ...(connection.role === "device" && terminal?.terminalPublicKey
+          ? {
+              terminal_public_key: terminal.terminalPublicKey,
+              ...(terminal.pairingProof ? { pairing_proof: terminal.pairingProof } : {}),
+            }
+          : {}),
       });
       return;
     }

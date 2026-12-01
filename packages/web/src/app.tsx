@@ -385,6 +385,9 @@ export function RemoteApp() {
             {t("app.title")}
           </div>
         </div>
+        <p className="error-text" data-testid="devices-browser-warning">
+          {t("devices.browserSecurityWarning")}
+        </p>
         <div className="card">
           <div className="connect-stage">
             <div className="spinner" />

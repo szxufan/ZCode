@@ -75,6 +75,7 @@ OpenBitFun（`C:\Users\xufan\Trae\OpenBitFun`）证明了替代形态可行：re
 | 控制端选中态（当前设备/任务，§6） | 控制端桌面本地（与被控端 renderer 选中态互不回写） |
 | X25519 私钥 | 各端本地，永不出端（桌面存 main 进程；手机存页面会话内存） |
 | 配对状态、消息加解密 | 各端 transport |
+| 桌面互控 pairing secret（仅内存） | 被控端 main（renderer 只展示副本，relay 永不持有） |
 | 设备身份持久化（SID/账号/endpoint/私钥） | 桌面 AppSettings（新增 relay 账号与设备身份字段，私钥只落本地用户数据目录） |
 
 ## 3. 账号与登录
@@ -85,7 +86,7 @@ OpenBitFun（`C:\Users\xufan\Trae\OpenBitFun`）证明了替代形态可行：re
 - `RELAY_LOCAL_REGISTRATION=open|closed`：closed 时新手机号不可自注册，仅 `relay-admin add-user --phone <number>` 预建账号。
 - 账号与桌面模型供应商账号（Z.AI/BigModel OAuth）**完全无关**。桌面欢迎页与设置节使用同一套 relay 登录区（手机号+验证码表单），不触碰 OAuth credential；`auth-required` 语义为"远控等待 relay 账号登录"，复用现有 manager 状态机。
 - **应用级登录替换**：relay 账号同时承担桌面应用登录，替换原 Z.AI/BigModel OAuth 应用登录；欢迎页与侧边栏账号菜单里的 relay 登录入口改为 relay 登录（原「连接使用」），OAuth 登录与欢迎页 API Key 表单移除。模型凭证改由用户用 fork 自有「连接派 / linkpi」模板在设置页填写。契约与验收见 [relay-login.md](../ui/relay-login.md)。
-- 应用启动门禁只依据 `RelayV3DesktopStatus.restored` 与 `account`，不依据 `phase`（`idle` 无法区分首次安装/已登出/恢复前）；main 在 `restoreOnLaunch()` 的 finally 中广播恢复完成态。
+- 应用启动门禁只依据 `RelayV3DesktopStatus.restored`、`account` 与 `loginGateDismissed`，不依据 `phase`（`idle` 无法区分首次安装/已登出/恢复前）；main 在 `restoreOnLaunch()` 的 finally 中广播恢复完成态。欢迎页可「跳过」：标志持久化在 `relayV3.loginGateDismissed`，登出不重置，语义见 [relay-login.md](../ui/relay-login.md)。
 - 无 GUI 设备（R4 起的 source-server daemon）不走短信登录，经 §5.5 设备授权由同账号已认证设备批准接入。
 
 ### 3.2 短信验证码
@@ -165,6 +166,7 @@ sequenceDiagram
 - **terminal（手机浏览器或桌面控制端）**：每次控制会话生成一次性 X25519 密钥对，`auth_init` 携带 `terminal_public_key`（信封元数据，明文可见——它本来就是公钥）。手机页面关闭即弃；桌面控制端随控制连接生命周期，断开重连重新生成，不持久化。
 - **（R4）source-server daemon**：`zcode server login` 时本地生成静态密钥对，公钥经 §5.5 设备授权请求上报，批准时刻完成"账号 ↔ 公钥 ↔ 设备记录"绑定；私钥落 server root（0600），重装即换新密钥对并产生新设备记录。
 - **公钥获取**：手机经认证的 `GET /v3/device` 取得目标设备的 `public_key`；桌面从 terminal 的 `auth_init` 取得 terminal 公钥。双方均可本地推导同一会话密钥，无需额外往返。
+- **terminal 准入（桌面互控）**：被控端 main 每次启动 transport 生成 32-byte random pairing secret，只存内存并经本机 UI 复制给桌面控制端。控制端在 `auth_init` 携带 `pairing_proof = HMAC-SHA256(secret, domain ‖ device_sid ‖ terminal_public_key)`；relay 只透传 proof，不持有 secret。被控端派生会话密钥前必须校验；失败为 `pairing-failed`，不做设备身份重注册。手机 Web 页面由 relay 提供，不能安全承载 secret；默认兼容模式允许无 proof 的旧 terminal，被控端 UI 必须强警告恶意 relay 可伪装 terminal。
 
 ### 4.3 会话密钥派生
 
@@ -207,7 +209,8 @@ V3 的 `data` 消息外层结构为 `{payload, client_ts}`（上行）/ `{payloa
 ### 4.6 已知限制
 
 - static-static ECDH 无前向保密：设备静态私钥泄露可解密其参与过协商的会话（会话密钥仅存内存，terminal 侧随页面消亡；桌面侧风险与设备本身失陷等同）。`alg` 字段为后续 ephemeral 握手预留升级位。
-- 手机公钥经 `auth_init` 明文传递，依赖 relay 认证保证其归属真实终端会话；伪造 terminal 公钥只能导致密钥协商失败（攻击者无私钥无法完成 ECDH 对端推导），不构成机密性破坏。
+- 恶意 relay 可自签 terminal token 并把自身公钥交给被控端；仅靠 relay 认证无法防御该场景。桌面互控必须启用 pairing proof；默认手机 Web 兼容模式保留该风险，界面必须明确警告。
+- 手机公钥经 `auth_init` 明文传递，伪造 terminal 公钥本身不能完成 ECDH；但 relay 可提交自己持有私钥的公钥，因此 proof 是 terminal 准入信任锚。
 
 ## 5. Relay V3 协议契约
 
@@ -240,11 +243,11 @@ V3 的 `data` 消息外层结构为 `{payload, client_ts}`（上行）/ `{payloa
 
 | 方向 | 消息 | 字段 |
 | --- | --- | --- |
-| 客户端 → relay | `auth_init` | 两角色均必填 `device_sid`（≤128 UTF-8 字节，配对按 (SID, role) 路由）；device 可选 `meta`、可选 `client_ts`（Unix 秒）；terminal 必填 `terminal_public_key`（base64url 32 字节）、可选 `client_ts` |
+| 客户端 → relay | `auth_init` | 两角色均必填 `device_sid`（≤128 UTF-8 字节，配对按 (SID, role) 路由）；device 可选 `meta`、可选 `client_ts`（Unix 秒）；terminal 必填 `terminal_public_key`（base64url 32 字节）、可选 `pairing_proof`（base64url 32 字节）、可选 `client_ts` |
 | 客户端 → relay | `pair_status_query` | 可选 `client_ts` |
 | 客户端 → relay | `data` | 必填 `payload`（密文信封，§4.5）、可选 `client_ts` |
 | relay → 客户端 | `auth_ack` | `device_sid`、`terminal_sid`、`pair_status`、可选 `server_ts` |
-| relay → 客户端 | `pair_status_ack` | `terminal_sid`、`pair_status`、可选 `terminal_public_key`（matched 且接收方为 device 时，由 relay 从 terminal 的 `auth_init` 透传，§4.2）、可选 `server_ts` |
+| relay → 客户端 | `pair_status_ack` | `terminal_sid`、`pair_status`、可选 `terminal_public_key` 与 `pairing_proof`（matched 且接收方为 device 时，由 relay 从 terminal 的 `auth_init` 原样透传，§4.2）、可选 `server_ts` |
 | relay → 客户端 | `data` | `payload`、可选 `server_ts` |
 | relay → 客户端 | `error` | `code`、可选 `message`、可选 `server_ts` |
 
@@ -324,7 +327,7 @@ sequenceDiagram
     participant B as 桌面 B（被控端 device）
     A->>R: 登录 relay 账号 → GET /v3/device（取列表与公钥）
     A->>R: POST /v3/relay/token {role: terminal}
-    A->>R: ws auth_init {terminal_public_key}
+    A->>R: ws auth_init {terminal_public_key, pairing_proof}
     R-->>A: auth_ack matched
     R-->>B: pair_status_ack matched
     Note over R,B: 若 B 已有旧 terminal：旧 terminal 收 KICKED 并进入终态（后到者优先，不自动抢回）
@@ -335,7 +338,8 @@ sequenceDiagram
 
 ### 6.5 验收
 
-- 桌面 A 控制桌面 B：同账号选设备、配对、密文会话收发、任务首页与手机一致；B 断开 relay 时 A 显示设备离线并停止输入入口。
+- 桌面 A 控制桌面 B：同账号选设备、从 B 设置页复制 pairing secret、在 A 确认卡粘贴后配对；proof 校验通过后才能密文会话收发。B 断开 relay 时 A 显示设备离线并停止输入入口。
+- 被控端 `requirePairingProof=true` 时只允许带有效 proof 的 desktop terminal；手机 Web 无 secret，必须被拒绝。默认 `false` 为手机 Web 兼容模式，界面必须强警告。
 - 双向并发：A 被 C（手机）控制的同时作为控制端控制 B，两条链路互不干扰（A 的本地 renderer 不受 A 控制端角色影响）。
 - 后到者优先：B 已与手机配对时 A 发起控制，手机侧收到 `KICKED` 并停止自动重连，需用户重新发起连接；A 断开后 B 恢复 waiting。
 - 控制端断线重连按 replayable 语义恢复，刷新选中态不串到被控端。
@@ -430,7 +434,7 @@ V3 交付后的目标架构：远端 source-server daemon 经 §5.5 设备授权
 
 ## 10. 开放问题
 
-1. **公钥替换 MITM**：headless 设备授权在批准界面强制公钥指纹核对（§5.5）；手机扫码连接强制比较二维码指纹与目录公钥指纹；直接选择设备的界面展示目录指纹并支持用户输入带外指纹后强制比对。
+1. **公钥替换 / relay 伪装 terminal**：headless 设备授权在批准界面强制公钥指纹核对（§5.5）；手机扫码连接强制比较二维码指纹与目录公钥指纹；桌面互控通过 pairing proof 绑定 terminal 公钥。默认 `requirePairingProof=false` 为手机 Web 兼容模式，恶意 relay 仍可伪装 terminal；该风险必须在界面明示，只有开启 proof 才关闭。
 2. **短信成本**：自部署者需自备 Aliyun 凭据；closed-registration + `relay-admin` 预建账号是默认兜底，是否够用待观察。
 3. ~~桌面 relay 账号与 OAuth 账号并存的设置页信息架构（两个"登录"概念需要 UI 区分），P1 前与设计对齐。~~ **已决定（应用登录替换）**：relay 账号成为唯一应用级登录，OAuth 应用登录移除；OAuth 服务仅保留给 provider 运行时、Coding Plan webview 与 CLI。详见 [relay-login.md](../ui/relay-login.md)。
 4. **多实例扩展**：单进程假设（内存 owner）上限约 256 连接；若需扩容，路径是把 owner/token 迁到 Redis 并引入 sticky 路由，本期不做、接口设计不预设阻碍。

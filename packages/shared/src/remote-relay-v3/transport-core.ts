@@ -31,6 +31,7 @@ export type RelayV3TransportFailureKind =
   | "relay-unavailable"
   | "session-conflict"
   | "auth-failed"
+  | "pairing-failed"
   | "device-offline"
   | "stopped";
 
@@ -77,13 +78,20 @@ export interface RelayV3TransportCoreOptions {
    * terminal 侧建连前已知目标设备公钥。返回 null 表示暂无法派生（waiting）。
    */
   deriveSessionKey: (peer: { terminalPublicKey?: string }) => Uint8Array | null;
+  /**
+   * device 侧 terminal 准入校验：用带外 pairing secret 校验 relay 透传的 proof。
+   * 返回 false 时不派生密钥、不进入 matched；缺失 proof 是否允许由策略决定。
+   */
+  verifyPairing?: (peer: { terminalPublicKey?: string; pairingProof?: string }) => boolean;
   /** 信封 kid（两端均为目标设备公钥的 keyId，跨 terminal 轮换稳定）。 */
   kid: string;
   onState: (state: RelayV3TransportState) => void;
   /** 解密成功的业务 payload 明文 JSON（对象）。 */
   onAppPayload: (payload: unknown) => void;
   /** 协议错误通知（core 已自行断开重建，回调仅用于日志/埋点）。 */
-  onProtocolFault?: (kind: "decrypt-failed" | "invalid-incoming" | "invalid-outgoing") => void;
+  onProtocolFault?: (
+    kind: "decrypt-failed" | "invalid-incoming" | "invalid-outgoing" | "pairing-rejected",
+  ) => void;
   timing?: RelayV3TransportTiming;
   /** 退避参数（测试注入）。 */
   backoff?: Partial<RelayV3BackoffOptions>;
@@ -182,6 +190,8 @@ export class RelayV3TransportCore {
   // ---------------------------------------------------------------------------
 
   private async connect(generation: number): Promise<void> {
+    // 新 socket 不得复用上一连接的会话密钥；必须重新完成 terminal 准入与派生。
+    this.sessionKey = undefined;
     this.publish({ phase: "connecting" });
     let socket: RelayV3TransportSocket;
     try {
@@ -315,11 +325,16 @@ export class RelayV3TransportCore {
     // auth_ack 清零退避（V2：网络退避在配对确认后复位）。
     this.backoffAttempt = 0;
     this.startHeartbeat();
-    if (message.pair_status === "matched") {
-      const key = this.options.deriveSessionKey({});
-      if (key) this.sessionKey = key;
+    if (message.pair_status === "matched" && this.options.role === "terminal") {
+      if (!this.deriveMatchedSessionKey()) {
+        this.options.onProtocolFault?.("invalid-incoming");
+        this.dispose({ kind: "pairing-failed", message: "invalid device public key" });
+        return;
+      }
       this.publish({ phase: "matched" });
-    } else {
+    } else if (this.state.phase !== "matched" || !this.sessionKey) {
+      // device 必须等待带 terminal 公钥/proof 的 pair_status_ack；auth_ack 本身不是准入证明。
+      // 若有效 pair ack 已先到达，后续 auth_ack 不得把已配对状态和密钥清掉。
       this.sessionKey = undefined;
       this.publish({ phase: "waiting" });
     }
@@ -330,23 +345,44 @@ export class RelayV3TransportCore {
   ): void {
     this.heartbeat?.acknowledged();
     if (message.pair_status === "matched") {
-      if (message.terminal_public_key) {
-        const key = this.options.deriveSessionKey({
+      if (this.options.role === "device" && !message.terminal_public_key) {
+        this.options.onProtocolFault?.("pairing-rejected");
+        this.dispose({ kind: "pairing-failed", message: "missing terminal public key" });
+        return;
+      }
+      if (
+        this.options.verifyPairing &&
+        !this.options.verifyPairing({
           terminalPublicKey: message.terminal_public_key,
-        });
-        if (key) {
-          this.sessionKey = key;
-        } else {
-          // 公钥不可用（退化点等）：按 AUTH_FAILED 处理（§4.3）。
-          this.options.onProtocolFault?.("invalid-incoming");
-          this.dispose({ kind: "auth-failed", message: "invalid terminal public key" });
-          return;
-        }
+          pairingProof: message.pairing_proof,
+        })
+      ) {
+        // 不能进入 matched/派生密钥；被控端据此呈现 pairing-failed，不做身份重注册。
+        this.options.onProtocolFault?.("pairing-rejected");
+        this.dispose({ kind: "pairing-failed", message: "invalid pairing proof" });
+        return;
+      }
+      if (!this.deriveMatchedSessionKey(message.terminal_public_key)) {
+        this.options.onProtocolFault?.("invalid-incoming");
+        this.dispose({ kind: "pairing-failed", message: "invalid terminal public key" });
+        return;
       }
       this.publish({ phase: "matched", deviceOfflineGrace: false });
     } else {
       this.sessionKey = undefined;
       this.publish({ phase: "waiting" });
+    }
+  }
+
+  private deriveMatchedSessionKey(terminalPublicKey?: string): boolean {
+    try {
+      const key = this.options.deriveSessionKey(terminalPublicKey ? { terminalPublicKey } : {});
+      if (!key) return false;
+      this.sessionKey = key;
+      return true;
+    } catch {
+      // 合法 wire 格式仍可能是退化 X25519 公钥；异常不得逃逸到 Electron main。
+      return false;
     }
   }
 
@@ -496,6 +532,7 @@ export class RelayV3TransportCore {
     }
     this.heartbeat?.stop();
     this.heartbeat = undefined;
+    this.sessionKey = undefined;
     this.closeSocket();
   }
 

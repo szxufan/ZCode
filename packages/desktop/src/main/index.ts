@@ -801,6 +801,8 @@ const relayV3DeviceManager = new RelayV3DeviceManager({
   getRelayConfig: () => ({
     endpointOrigin: relayV3SettingsCache?.endpointOrigin ?? null,
     staticPageBaseUrl: relayV3SettingsCache?.staticPageBaseUrl ?? null,
+    requirePairingProof: relayV3SettingsCache?.requirePairingProof === true,
+    loginGateDismissed: relayV3SettingsCache?.loginGateDismissed === true,
   }),
   settings: {
     read: () => mainSettingService.get(),

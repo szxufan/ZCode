@@ -2,9 +2,11 @@ import { useCallback, useMemo, useState } from "react";
 
 import { Input } from "@/components/ui/input.js";
 import { Button } from "@/components/ui/button.js";
+import { Switch } from "@/components/ui/switch.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { SettingsGroupCard, SettingsRow } from "@/settings/SettingsPageParts.js";
+import { PairingSecretSection } from "./PairingSecretSection.js";
 import { QrSection } from "./QrSection.js";
 import { TerminalSection } from "./TerminalSection.js";
 import { useRelayV3RemoteControl } from "./useRelayV3RemoteControl.js";
@@ -34,6 +36,7 @@ export function RemoteControlSettingsSection({
     start,
     stop,
     configureEndpoint,
+    setRequirePairingProof,
     cooldownRemainingMs,
   } = useRelayV3RemoteControl();
   const [phone, setPhone] = useState("");
@@ -53,6 +56,22 @@ export function RemoteControlSettingsSection({
     setNotice(intl.formatMessage({ id: "settings.remoteControl.server.saveFirst" }));
     return false;
   }, [endpointDirty, intl]);
+
+  const requirePairingProof = status?.requirePairingProof === true;
+  const handleRequirePairingProofChange = useCallback(
+    async (checked: boolean) => {
+      try {
+        const result = await setRequirePairingProof(checked);
+        if (!result.ok) {
+          setNotice(intl.formatMessage({ id: "settings.remoteControl.pairing.settingFailed" }));
+        }
+      } catch (error) {
+        logger.warn("relay-v3 pairing proof setting failed", { error });
+        setNotice(intl.formatMessage({ id: "settings.remoteControl.pairing.settingFailed" }));
+      }
+    },
+    [intl, setRequirePairingProof],
+  );
 
   const handleSaveEndpoint = useCallback(async () => {
     setBusy(true);
@@ -233,6 +252,23 @@ export function RemoteControlSettingsSection({
           />
         </SettingsGroupCard>
       ) : null}
+      <SettingsGroupCard>
+        <SettingsRow
+          searchId="settings.remoteControl.pairing.requireProof"
+          label={intl.formatMessage({ id: "settings.remoteControl.pairing.requireProof" })}
+          description={intl.formatMessage({
+            id: "settings.remoteControl.pairing.requireProofHint",
+          })}
+          control={
+            <Switch
+              checked={requirePairingProof}
+              onCheckedChange={(checked) => void handleRequirePairingProofChange(checked)}
+              aria-label={intl.formatMessage({ id: "settings.remoteControl.pairing.requireProof" })}
+              data-testid="relay-v3-require-pairing-proof"
+            />
+          }
+        />
+      </SettingsGroupCard>
       <section className="flex flex-col gap-3">
         <h3 className="text-ui-lg font-semibold text-foreground">
           {intl.formatMessage({ id: "settings.remoteControl.account.title" })}
@@ -348,6 +384,11 @@ export function RemoteControlSettingsSection({
           </p>
         ) : null}
       </section>
+
+      <PairingSecretSection
+        pairingSecret={status?.pairingSecret ?? null}
+        requirePairingProof={requirePairingProof}
+      />
 
       <QrSection qrUrl={status?.qrUrl ?? null} />
 

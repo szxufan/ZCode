@@ -16,7 +16,6 @@ import {
   relayV3KeyId,
   RelayV3AcknowledgedRpc,
   RelayV3ConnectionError,
-  RelayV3HttpClient,
   type RelayV3ConfigureEndpointResult,
   type RelayV3DesktopPhase,
   type RelayV3DesktopStatus,
@@ -28,24 +27,18 @@ import {
 
 import {
   loadOrGenerateRelayV3DeviceIdentity,
-  persistRelayV3DeviceSid,
   resetRelayV3RegisteredDeviceIdentity,
   resetRelayV3DeviceIdentity,
 } from "./relayV3DeviceIdentity.js";
+import { registerRelayV3Device } from "./relayV3DeviceRegistration.js";
 import { RelayV3AccountService, type RelayV3AccountEvent } from "./relayV3AccountService.js";
 import { RelayV3DeviceTransport } from "./relayV3DeviceTransport.js";
-import { buildRelayV3StatusQrUrl, resolveRelayV3QrBaseUrl } from "./relayV3Qr.js";
+import { createRelayV3DevicePairingVerifier, RelayV3PairingSecretBox } from "./relayV3Pairing.js";
+import { RelayV3SettingsStore } from "./relayV3Settings.js";
+import { buildRelayV3DesktopStatus } from "./relayV3Status.js";
+import { resolveRelayV3DeviceTransportAction } from "./relayV3TransportState.js";
 import { findRelayV3Workspace, flattenRelayV3Workspaces } from "./relayV3Workspaces.js";
 // Relay V3 device manager（P1）：桌面被控端运行态的唯一 owner。
-// 职责（V2 webRemoteControlManager 语义在 V3 的重建，见 docs/web-remote-control/web-remote-control-architecture.md §Desktop Main）：
-//   1. relay 账号会话（auth-required = 等待 relay 账号登录，不注册不建连）；
-//   2. 设备身份与注册（携带公钥；重注册换新密钥对，AUTH_FAILED 同次启动最多恢复一次）；
-//   3. transport 生命周期与状态投影（idle/starting/connecting/waiting/active/error）；
-//   4. 按 workspaceKey 匹配 workspace，为手机/桌面控制端 bridge 创建 MessagePort
-//      attachment 挂到窗口 Window Host（clientMode=web-remote-replayable）；
-//   5. rpc-frame 分片经 shared acknowledged adapter 编解码（relay 不解析业务）；
-//   6. 启用意图持久化与重启恢复（remoteSessionId 不跨重启持久化）。
-// main 不持有 task/stream/snapshot 业务状态；attachment 由 Host 校验 scope。
 
 export interface RelayV3DeviceManagerLogger {
   debug(message: string, fields?: Record<string, unknown>): void;
@@ -58,7 +51,14 @@ export interface RelayV3DeviceManagerOptions {
   logger: RelayV3DeviceManagerLogger;
   appVersion: string;
   /** relay 配置来源（AppSettings.relayV3）。 */
-  getRelayConfig: () => { endpointOrigin: string | null; staticPageBaseUrl: string | null };
+  getRelayConfig: () => {
+    endpointOrigin: string | null;
+    staticPageBaseUrl: string | null;
+    /** 默认 false：允许无 proof 的旧手机 Web；true 时只接受有效 pairing proof。 */
+    requirePairingProof?: boolean;
+    /** 欢迎页登录门禁跳过标志（持久化）；renderer 门禁据此放行未登录用户。 */
+    loginGateDismissed?: boolean;
+  };
   /** 设置读写（启用意图持久化；只写 relayV3 子对象）。 */
   settings: {
     read(): Promise<AppSettings | null>;
@@ -126,6 +126,7 @@ export class RelayV3DeviceManager {
   private readonly bridges = new Map<string, ManagedBridge>();
   private readonly tickets = new Map<string, StartTicket>();
   private transport: RelayV3DeviceTransport | null = null;
+  private readonly pairingSecrets = new RelayV3PairingSecretBox();
   private identity: { keyPair: RelayV3KeyPair; deviceSid: string | null } | null = null;
   private phase: RelayV3DesktopPhase = "idle";
   private restored = false; // 恢复完成前 account 不作为应用登录门禁依据。
@@ -134,6 +135,9 @@ export class RelayV3DeviceManager {
   /** 同次启动内 AUTH_FAILED 后的重注册只允许一次（V2 03）。 */
   private reregisteredSinceStart = false;
   private starting = false;
+  /** 启动/重注册运行代次；stop/logout/切地址后迟到结果不得再落盘或拉起 transport。 */
+  private lifecycleGeneration = 0;
+  private readonly settings: RelayV3SettingsStore;
   private latestViewState: unknown = null;
   private hasWorkspaceSnapshot = false;
   private readonly now: () => number;
@@ -142,6 +146,7 @@ export class RelayV3DeviceManager {
   private bridgeGeneration = 0;
   constructor(private readonly options: RelayV3DeviceManagerOptions) {
     this.now = options.now ?? (() => Date.now());
+    this.settings = new RelayV3SettingsStore(options.settings);
     this.account = new RelayV3AccountService({
       resolveBaseUrl: () => options.getRelayConfig().endpointOrigin,
       accountOptions: {
@@ -153,33 +158,29 @@ export class RelayV3DeviceManager {
       },
     });
   }
-  // ---------------------------------------------------------------------------
   // 状态投影
-  // ---------------------------------------------------------------------------
   getStatus(): RelayV3DesktopStatus {
-    const { endpointOrigin, staticPageBaseUrl } = this.options.getRelayConfig();
-    const deviceSid = this.identity?.deviceSid ?? null;
-    const qrReady = (this.phase === "waiting" || this.phase === "active") && deviceSid !== null;
-    const baseUrl = resolveRelayV3QrBaseUrl(endpointOrigin, staticPageBaseUrl);
-    return {
+    const { endpointOrigin, staticPageBaseUrl, requirePairingProof, loginGateDismissed } =
+      this.options.getRelayConfig();
+    return buildRelayV3DesktopStatus({
       phase: this.phase,
       restored: this.restored,
-      ...(this.failure ? { failure: this.failure } : {}),
+      failure: this.failure,
       account: this.account.getSession(),
-      deviceSid,
+      deviceSid: this.identity?.deviceSid ?? null,
       deviceMid: this.resolveDeviceMid(),
-      qrUrl: qrReady
-        ? buildRelayV3StatusQrUrl({
-            baseUrl,
-            deviceSid,
-            deviceMid: this.resolveDeviceMid(),
-            keyPair: this.identity?.keyPair ?? null,
-            hostname: this.options.hostname,
-            appVersion: this.options.appVersion,
-          })
-        : null,
-      relayOrigin: endpointOrigin,
-    };
+      pairingSecret:
+        this.transport && (this.phase === "waiting" || this.phase === "active")
+          ? this.pairingSecrets.get()
+          : null,
+      requirePairingProof: requirePairingProof === true,
+      loginGateDismissed: loginGateDismissed === true,
+      endpointOrigin,
+      staticPageBaseUrl,
+      keyPair: this.identity?.keyPair ?? null,
+      hostname: this.options.hostname,
+      appVersion: this.options.appVersion,
+    });
   }
 
   private setPhase(phase: RelayV3DesktopPhase, failure?: RelayV3DesktopStatus["failure"]): void {
@@ -188,9 +189,7 @@ export class RelayV3DeviceManager {
     this.options.broadcastStatus?.(this.getStatus());
   }
 
-  // ---------------------------------------------------------------------------
   // workspace 同步与账号
-  // ---------------------------------------------------------------------------
 
   syncWorkspaces(windowId: number, workspaces: RelayV3WorkspaceSyncEntry[]): void {
     this.hasWorkspaceSnapshot = true;
@@ -212,7 +211,9 @@ export class RelayV3DeviceManager {
   handleAccountChange(event: RelayV3AccountEvent): void {
     if (event === "signed-out") {
       // 登出立即停止远控 runtime，但保留启用意图（V2 04）。
+      this.invalidateRun();
       this.stopTransportOnly();
+      this.pairingSecrets.clear();
       this.setPhase("auth-required");
       return;
     }
@@ -224,6 +225,20 @@ export class RelayV3DeviceManager {
 
   getSession() {
     return this.account.getSession();
+  }
+
+  /** 本机 owner 内原子更新 pairing 策略，避免 UI 用陈旧快照覆盖整个 relayV3。 */
+  async setRequirePairingProof(required: boolean): Promise<{ ok: true }> {
+    await this.settings.setRequirePairingProof(required);
+    this.options.broadcastStatus?.(this.getStatus());
+    return { ok: true as const };
+  }
+
+  /** 记录欢迎页登录门禁跳过标志并广播；幂等，重复跳过不再写设置。 */
+  async dismissLoginGate(): Promise<{ ok: true }> {
+    await this.settings.setLoginGateDismissed();
+    this.options.broadcastStatus?.(this.getStatus());
+    return { ok: true as const };
   }
 
   /** 控制端 manager（P4）与本 manager 共用同一 relay 账号会话。 */
@@ -244,7 +259,9 @@ export class RelayV3DeviceManager {
   }
 
   async logout() {
+    this.invalidateRun();
     this.stopTransportOnly();
+    this.pairingSecrets.clear();
     this.disposeAllBridges("logout");
     const result = await this.account.logout();
     this.setPhase("idle");
@@ -254,7 +271,7 @@ export class RelayV3DeviceManager {
   async restoreOnLaunch(): Promise<void> {
     try {
       await this.account.restoreFromDisk();
-      const lastEnabled = (await this.options.settings.read())?.relayV3?.lastEnabled;
+      const lastEnabled = (await this.settings.read())?.relayV3?.lastEnabled;
       if (lastEnabled) {
         this.enabledTarget = lastEnabled;
         await this.maybeAutoStart();
@@ -266,9 +283,7 @@ export class RelayV3DeviceManager {
     }
   }
 
-  // ---------------------------------------------------------------------------
   // 启动 / 停止（票据边界）
-  // ---------------------------------------------------------------------------
 
   authorizeStart(
     windowId: number,
@@ -307,20 +322,27 @@ export class RelayV3DeviceManager {
       this.setPhase("auth-required"); // 不注册、不建连（V2 04 登录门禁）。
       return { accepted: false, reason: "auth-required" };
     }
+    const generation = ++this.lifecycleGeneration;
     this.starting = true;
     this.reregisteredSinceStart = false;
     this.setPhase("starting");
     let registered = false;
     try {
-      await this.ensureRegisteredDevice(() => !this.starting);
+      await this.ensureRegisteredDevice(
+        () => generation !== this.lifecycleGeneration || !this.starting,
+      );
       registered = true;
       // 注册期间被 stop/登出/切换地址打断后启动意图作废，不再拉起 transport。
-      if (!this.starting) return { accepted: false, reason: "stopped" };
-      this.launchTransport();
+      if (generation !== this.lifecycleGeneration || !this.starting) {
+        return { accepted: false, reason: "stopped" };
+      }
+      this.launchTransport(generation);
       return { accepted: true };
     } catch (error) {
       // 打断落在注册等待且注册失败时不改写 phase，避免迟到失败覆盖停止/切换后的状态。
-      if (!registered && !this.starting) return { accepted: false, reason: "stopped" };
+      if (!registered && (generation !== this.lifecycleGeneration || !this.starting)) {
+        return { accepted: false, reason: "stopped" };
+      }
       this.starting = false;
       const message = error instanceof Error ? error.message : String(error);
       this.options.logger.error("relay-v3 start failed", { message });
@@ -330,14 +352,15 @@ export class RelayV3DeviceManager {
   }
 
   async stop(): Promise<void> {
+    this.invalidateRun();
     this.stopTransportOnly();
+    this.pairingSecrets.clear();
     this.disposeAllBridges("stop");
     this.tickets.clear();
     // 用户明确停止：清除启用意图（V2 04）；显式去掉 lastEnabled 键而非写 undefined。
     this.enabledTarget = null;
     try {
-      const { lastEnabled: _cleared, ...rest } = await this.currentRelaySettings();
-      await this.options.settings.patch({ relayV3: rest });
+      await this.settings.clearLastEnabled();
     } catch (error) {
       this.options.logger.warn("relay-v3 failed to clear enabled intent", { error });
     }
@@ -365,9 +388,7 @@ export class RelayV3DeviceManager {
     await this.logout();
     const identity = resetRelayV3RegisteredDeviceIdentity(this.options.configDir);
     if (identity) this.identity = identity;
-    await this.options.settings.patch({
-      relayV3: { ...(await this.currentRelaySettings()), endpointOrigin },
-    });
+    await this.settings.setEndpointOrigin(endpointOrigin);
     this.setPhase("idle");
     this.options.logger.info("relay-v3 endpoint changed");
     return { ok: true, endpointOrigin, changed: true };
@@ -375,15 +396,15 @@ export class RelayV3DeviceManager {
 
   dispose(): void {
     this.disposed = true;
+    this.invalidateRun();
     this.stopTransportOnly();
+    this.pairingSecrets.clear();
     this.disposeAllBridges("dispose");
     this.tickets.clear();
     this.enabledTarget = null;
   }
 
-  // ---------------------------------------------------------------------------
   // 注册与 transport
-  // ---------------------------------------------------------------------------
 
   private resolveDeviceMid(): string {
     return this.options.resolveDeviceMid();
@@ -394,61 +415,48 @@ export class RelayV3DeviceManager {
       this.identity = loadOrGenerateRelayV3DeviceIdentity(this.options.configDir);
     }
     if (this.identity.deviceSid) return;
-    await this.registerDevice(this.identity.keyPair, isAborted);
+    const keyPair = this.identity.keyPair;
+    const deviceSid = await this.registerDevice(keyPair, isAborted);
+    if (isAborted?.()) throw new Error("relay-v3 registration aborted");
+    this.identity = { keyPair, deviceSid };
   }
 
-  private async registerDevice(keyPair: RelayV3KeyPair, isAborted?: () => boolean): Promise<void> {
+  private async registerDevice(
+    keyPair: RelayV3KeyPair,
+    isAborted?: () => boolean,
+  ): Promise<string> {
     const baseUrl = this.options.getRelayConfig().endpointOrigin;
     if (!baseUrl) throw new Error("relay endpoint not configured");
     const accessToken = await this.account.getAccessToken();
     if (!accessToken) throw new Error("relay account not signed in");
-    const client = new RelayV3HttpClient({ baseUrl, fetch: this.options.fetchImpl });
-    if (isAborted?.()) throw new Error("relay-v3 registration aborted");
-    const device = await client.request(
-      "register",
-      { bearer: accessToken },
-      {
-        device_mid: this.resolveDeviceMid(),
-        public_key: encodeRelayV3Base64Url(keyPair.publicKey),
-      },
-    );
-    // 注册等待期间启动被打断（stop/登出/切换服务器地址）：这次注册结果不得保留。切换地址后
-    // 旧 relay 签发的 SID 对新地址无效，写进刚重置的设备身份会让下次启动先吃一次 AUTH_FAILED。
-    if (isAborted?.()) {
-      await this.compensateDeleteDevice(client, accessToken, device.device_sid);
-      throw new Error("relay-v3 registration aborted");
-    }
-    try {
-      persistRelayV3DeviceSid(device.device_sid, this.options.configDir);
-    } catch (error) {
-      // 注册成功但本地保存失败：尽力删除新 SID 后不可重试终止（V2 03）。
-      await this.compensateDeleteDevice(client, accessToken, device.device_sid);
-      throw error;
-    }
-    this.identity = { keyPair, deviceSid: device.device_sid };
+    const deviceSid = await registerRelayV3Device({
+      baseUrl,
+      accessToken,
+      fetchImpl: this.options.fetchImpl,
+      deviceMid: this.resolveDeviceMid(),
+      publicKeyB64: encodeRelayV3Base64Url(keyPair.publicKey),
+      configDir: this.options.configDir,
+      isAborted,
+      warn: (message, fields) => this.options.logger.warn(message, fields),
+    });
     this.options.logger.info("relay-v3 device registered", {
       kid: relayV3KeyId(keyPair.publicKey),
     });
+    return deviceSid;
   }
 
-  /** 注册结果不再需要时在 relay 侧补偿删除（尽力而为，失败只记日志）。 */
-  private async compensateDeleteDevice(
-    client: RelayV3HttpClient,
-    accessToken: string,
-    deviceSid: string,
-  ): Promise<void> {
-    try {
-      await client.request("delete", { bearer: accessToken }, { device_sid: deviceSid });
-    } catch (deleteError) {
-      this.options.logger.warn("relay-v3 compensate delete failed", { deleteError });
-    }
-  }
-
-  private launchTransport(): void {
+  private launchTransport(generation = this.lifecycleGeneration): void {
+    if (generation !== this.lifecycleGeneration || this.disposed) return;
     const identity = this.identity;
     if (!identity?.deviceSid) throw new Error("device identity missing before transport launch");
     this.stopTransportOnly();
+    this.pairingSecrets.rotate();
     this.transport = new RelayV3DeviceTransport({
+      verifyPairing: createRelayV3DevicePairingVerifier({
+        secretBox: this.pairingSecrets,
+        getDeviceSid: () => this.identity?.deviceSid ?? null,
+        isProofRequired: () => this.options.getRelayConfig().requirePairingProof === true,
+      }),
       resolveBaseUrl: () => this.options.getRelayConfig().endpointOrigin,
       fetchImpl: this.options.fetchImpl,
       acquireAccessToken: async () => {
@@ -465,7 +473,9 @@ export class RelayV3DeviceManager {
         ...(this.options.platform ? { platform: this.options.platform } : {}),
         version: this.options.appVersion,
       },
-      onState: (state) => this.handleTransportState(state),
+      onState: (state) => {
+        if (generation === this.lifecycleGeneration) this.handleTransportState(state);
+      },
       onAppPayload: (payload) => this.handleAppPayload(payload),
       onProtocolFault: (kind) => this.options.logger.warn("relay-v3 protocol fault", { kind }),
     });
@@ -473,60 +483,66 @@ export class RelayV3DeviceManager {
   }
 
   private handleTransportState(state: RelayV3TransportState): void {
-    switch (state.phase) {
-      case "connecting":
-      case "authenticating":
-        if (this.phase !== "starting") this.setPhase("connecting");
-        return;
-      case "waiting":
-        // terminal 断开：释放短生命周期 bridge attachment（Host/remote session 不动）。
-        this.disposeAllBridges("terminal-waiting");
-        this.setPhase("waiting");
-        return;
-      case "matched":
-        this.setPhase("active");
-        return;
-      case "failed": {
-        const failure = state.failure;
-        if (!failure) return;
-        if (failure.kind === "auth-failed" && !this.reregisteredSinceStart) {
-          // AUTH_FAILED：SID 失效/被删，同次启动最多重注册一次（V2 03）。
-          this.reregisteredSinceStart = true;
-          void this.reRegister();
-          return;
-        }
-        if (failure.kind === "auth-required") {
-          this.stopTransportOnly();
-          this.setPhase("auth-required");
-          return;
-        }
-        this.starting = false;
-        this.setPhase("error", {
-          kind: failure.kind,
-          ...(failure.message ? { message: failure.message } : {}),
-        });
-        return;
-      }
-      default:
-        return;
+    if (state.phase === "connecting" || state.phase === "authenticating") {
+      if (this.phase !== "starting") this.setPhase("connecting");
+      return;
     }
+    const action = resolveRelayV3DeviceTransportAction(state, this.reregisteredSinceStart);
+    if (!action) return;
+    if (action.type === "waiting") {
+      this.disposeAllBridges("terminal-waiting");
+      this.setPhase("waiting");
+      return;
+    }
+    if (action.type === "active") {
+      this.setPhase("active");
+      return;
+    }
+    if (action.type === "reregister") {
+      this.reregisteredSinceStart = true;
+      // 先切换 generation，再停止旧 core；旧 core 合成的 stopped 回调会被忽略。
+      this.lifecycleGeneration += 1;
+      const generation = this.lifecycleGeneration;
+      this.transport?.stop();
+      this.transport = null;
+      this.disposeAllBridges("reregister");
+      void this.reRegister(generation);
+      return;
+    }
+    this.invalidateRun();
+    this.stopTransportOnly();
+    this.pairingSecrets.clear();
+    if (action.type === "auth-required") this.setPhase("auth-required");
+    else
+      this.setPhase("error", {
+        kind: action.kind,
+        ...(action.message ? { message: action.message } : {}),
+      });
   }
 
-  private async reRegister(): Promise<void> {
-    this.stopTransportOnly();
-    this.disposeAllBridges("reregister");
+  private async reRegister(generation: number): Promise<void> {
     try {
       const identity = resetRelayV3DeviceIdentity(this.options.configDir);
-      this.identity = identity;
-      await this.registerDevice(identity.keyPair);
-      this.launchTransport();
+      const deviceSid = await this.registerDevice(
+        identity.keyPair,
+        () => generation !== this.lifecycleGeneration || this.disposed,
+      );
+      if (generation !== this.lifecycleGeneration || this.disposed) return;
+      this.identity = { keyPair: identity.keyPair, deviceSid };
+      this.launchTransport(generation);
     } catch (error) {
+      if (generation !== this.lifecycleGeneration || this.disposed) return;
       this.starting = false;
       this.setPhase("error", {
         kind: "auth-failed",
         message: error instanceof Error ? error.message : String(error),
       });
     }
+  }
+
+  private invalidateRun(): void {
+    this.lifecycleGeneration += 1;
+    this.starting = false;
   }
 
   private stopTransportOnly(): void {
@@ -561,22 +577,13 @@ export class RelayV3DeviceManager {
   private async persistEnabledIntent(): Promise<void> {
     if (!this.enabledTarget) return;
     try {
-      await this.options.settings.patch({
-        relayV3: { ...(await this.currentRelaySettings()), lastEnabled: this.enabledTarget },
-      });
+      await this.settings.setLastEnabled(this.enabledTarget);
     } catch (error) {
       this.options.logger.warn("relay-v3 failed to persist enabled intent", { error });
     }
   }
 
-  private async currentRelaySettings(): Promise<NonNullable<AppSettings["relayV3"]>> {
-    const settings = await this.options.settings.read();
-    return settings?.relayV3 ?? {};
-  }
-
-  // ---------------------------------------------------------------------------
   // 业务 payload 路由
-  // ---------------------------------------------------------------------------
 
   private handleAppPayload(value: unknown): void {
     // rpc-frame/ack 是 transport-only 分片（不在 app payload 联合内），前置分派到 bridge。

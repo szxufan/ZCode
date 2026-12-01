@@ -256,11 +256,13 @@ function RootInner({
     !relayRemote.supported ||
     relayRemote.statusQueryFailed ||
     (relayStatus !== null && relayStatus.restored);
+  // loginGateDismissed：用户点过「跳过」后永久放行（持久化在 main，登出不重置）。
   const relayLoginRequired =
     relayRemote.supported &&
     relayStatus !== null &&
     relayStatus.restored &&
-    relayStatus.account === null;
+    relayStatus.account === null &&
+    relayStatus.loginGateDismissed !== true;
   const [manualLoginOpen, setManualLoginOpen] = useState(false);
   const welcomeScreenOpen = manualLoginOpen || relayLoginRequired;
   const [providerFamilyDomainMigrationComplete, setProviderFamilyDomainMigrationComplete] =
@@ -1121,6 +1123,17 @@ function RootInner({
       logger.warn("[Root] relay 登录后刷新状态失败", { error });
     }
   }, [refreshAppSettings, refreshProviderState]);
+  // 「跳过」：关手动打开标记并持久化跳过标志；欢迎页的关闭由 main 的 status 广播驱动
+  // （loginGateDismissed → relayLoginRequired=false），不在 renderer 本地再持一份事实。
+  // relayRemote 是每次渲染的新对象，依赖只取 hook 内 useCallback 稳定的 dismissLoginGate。
+  const { dismissLoginGate: dismissRelayLoginGate } = relayRemote;
+  const handleWelcomeScreenSkip = useCallback(() => {
+    setManualLoginOpen(false);
+    // 门禁关闭依赖 status 广播；IPC 异常时保持欢迎页并在日志留下证据，不吞成未处理拒绝。
+    void dismissRelayLoginGate().catch((error: unknown) => {
+      logger.warn("[Root] relay 跳过登录门禁失败", { error });
+    });
+  }, [dismissRelayLoginGate]);
   const remoteProjectIntentEpoch = useRef(0);
   const [remoteProjectSelection, setRemoteProjectSelection] = useState<{
     host: RemoteProjectHost;
@@ -1353,7 +1366,7 @@ function RootInner({
         {requestSecurityBridgeNode}
         {remoteConnectionDialog}
         {directoryBrowserDialog}
-        <WelcomeScreen onComplete={handleWelcomeScreenComplete} />
+        <WelcomeScreen onComplete={handleWelcomeScreenComplete} onSkip={handleWelcomeScreenSkip} />
       </RootShell>
     );
   }

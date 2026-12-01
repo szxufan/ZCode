@@ -301,6 +301,10 @@ export const PlatformChannels = {
   RelayV3Stop: "zcode:relay-v3-stop",
   /** Relay V3 远控（device）：Renderer → Main 保存 relay 服务器地址（切换即停止远控并登出，设计 §3.5） */
   RelayV3ConfigureEndpoint: "zcode:relay-v3-configure-endpoint",
+  /** Relay V3 远控（device）：Renderer → Main 原子更新本机 pairing proof 策略 */
+  RelayV3SetRequirePairingProof: "zcode:relay-v3-set-require-pairing-proof",
+  /** Relay V3 远控（device）：Renderer → Main 记录欢迎页登录门禁已被跳过（持久化，登出不重置） */
+  RelayV3DismissLoginGate: "zcode:relay-v3-dismiss-login-gate",
   /** Relay V3 控制端（P4）：Renderer → Main 列同账号可控制设备 */
   RelayV3TerminalList: "zcode:relay-v3-terminal-list",
   /** Relay V3 控制端：Renderer → Main 连接目标设备（terminal 角色） */
@@ -993,8 +997,13 @@ export interface PlatformChannelMap {
       | { ok: false; message: string };
   };
   [PlatformChannels.RelayV3TerminalConnect]: {
-    request: { deviceSid: string };
-    response: { ok: boolean; message?: string };
+    request: {
+      deviceSid: string;
+      pairingSecret: string;
+      devicePublicKey: string;
+      expectedFingerprint?: string;
+    };
+    response: { ok: boolean; reason?: string; message?: string };
   };
   [PlatformChannels.RelayV3TerminalDisconnect]: {
     request: void;
@@ -1064,6 +1073,14 @@ export interface PlatformChannelMap {
   [PlatformChannels.RelayV3ConfigureEndpoint]: {
     request: { endpointOrigin: string };
     response: import("./remote-relay-v3/desktop.js").RelayV3ConfigureEndpointResult;
+  };
+  [PlatformChannels.RelayV3SetRequirePairingProof]: {
+    request: { required: boolean };
+    response: { ok: boolean };
+  };
+  [PlatformChannels.RelayV3DismissLoginGate]: {
+    request: void;
+    response: { ok: boolean };
   };
   [PlatformChannels.SyncAppSettings]: {
     request: Partial<AppSettings>;

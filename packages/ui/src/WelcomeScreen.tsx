@@ -30,6 +30,11 @@ import { useRelayV3RemoteControl } from "./remote-relay-v3/useRelayV3RemoteContr
 
 interface WelcomeScreenProps {
   onComplete: () => void | Promise<void>;
+  /**
+   * 「跳过」：关闭欢迎页并持久化跳过标志（docs/ui/relay-login.md §2/§3）。
+   * 未提供时不渲染跳过按钮；关闭由 Root 的 status 广播驱动，本组件不持本地事实。
+   */
+  onSkip?: () => void;
 }
 
 /**
@@ -123,7 +128,7 @@ export function CredentialStoreRecovery({
   );
 }
 
-export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
+export function WelcomeScreen({ onComplete, onSkip }: WelcomeScreenProps) {
   const { intl } = useZCodeIntl();
   return (
     <main className="relative h-full min-h-dvh overflow-hidden bg-background text-foreground">
@@ -135,7 +140,7 @@ export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
       <div className="relative z-10 flex h-dvh flex-col items-center overflow-y-auto px-4 pb-6 pt-14 sm:px-6">
         <div className="flex w-full flex-1 shrink-0 items-center justify-center py-6">
           <section className="flex w-full max-w-sm shrink-0 flex-col gap-7 rounded-2xl bg-background p-8 text-ui-base/relaxed shadow-md sm:p-10">
-            <RelayLoginPanel onComplete={onComplete} />
+            <RelayLoginPanel onComplete={onComplete} onSkip={onSkip} />
           </section>
         </div>
         <footer className="pointer-events-none flex shrink-0 flex-col items-center gap-2 text-center text-ui-xs text-foreground-subtle">
@@ -146,7 +151,7 @@ export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
   );
 }
 
-function RelayLoginPanel({ onComplete }: WelcomeScreenProps) {
+function RelayLoginPanel({ onComplete, onSkip }: WelcomeScreenProps) {
   const { intl } = useZCodeIntl();
   const {
     supported,
@@ -360,6 +365,18 @@ function RelayLoginPanel({ onComplete }: WelcomeScreenProps) {
           <p className="text-ui-sm text-destructive" data-testid="relay-v3-notice">
             {notice}
           </p>
+        ) : null}
+        {onSkip ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="lg"
+            disabled={busy}
+            onClick={onSkip}
+            data-testid="relay-v3-login-skip"
+          >
+            {intl.formatMessage({ id: "login.relay.skip" })}
+          </Button>
         ) : null}
       </div>
     </div>

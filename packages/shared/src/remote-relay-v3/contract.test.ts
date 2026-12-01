@@ -45,6 +45,22 @@ describe("Relay V3 契约解析", () => {
         terminal_public_key: VALID_PUBLIC_KEY,
       }),
     ).toMatchObject({ type: "auth_init", terminal_public_key: VALID_PUBLIC_KEY });
+    expect(
+      parseRelayV3OutgoingMessage({
+        type: "auth_init",
+        device_sid: "d_1",
+        terminal_public_key: VALID_PUBLIC_KEY,
+        pairing_proof: VALID_PUBLIC_KEY,
+      }),
+    ).toMatchObject({ pairing_proof: VALID_PUBLIC_KEY });
+    expect(
+      parseRelayV3OutgoingMessage({
+        type: "auth_init",
+        device_sid: "d_1",
+        terminal_public_key: VALID_PUBLIC_KEY,
+        pairing_proof: "bad!",
+      }),
+    ).toBeNull();
     // terminal 缺 device_sid 或公钥非法 → 拒绝（配对按 (SID, role) 路由）。
     expect(
       parseRelayV3OutgoingMessage({ type: "auth_init", terminal_public_key: VALID_PUBLIC_KEY }),
@@ -80,6 +96,15 @@ describe("Relay V3 契约解析", () => {
         terminal_public_key: VALID_PUBLIC_KEY,
       }),
     ).toMatchObject({ terminal_public_key: VALID_PUBLIC_KEY });
+    expect(
+      parseRelayV3IncomingMessage({
+        type: "pair_status_ack",
+        terminal_sid: "t_1",
+        pair_status: "matched",
+        terminal_public_key: VALID_PUBLIC_KEY,
+        pairing_proof: VALID_PUBLIC_KEY,
+      }),
+    ).toMatchObject({ pairing_proof: VALID_PUBLIC_KEY });
     expect(parseRelayV3IncomingMessage({ type: "error", code: "DEVICE_OFFLINE" })).toMatchObject({
       code: "DEVICE_OFFLINE",
     });

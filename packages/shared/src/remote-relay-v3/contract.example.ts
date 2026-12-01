@@ -24,6 +24,7 @@ export const relayV3TerminalAuthInitExample: RelayV3OutgoingMessage = {
   type: "auth_init",
   device_sid: "d_9f2c1a44",
   terminal_public_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8",
+  pairing_proof: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8",
   client_ts: 1_799_000_000,
 };
 

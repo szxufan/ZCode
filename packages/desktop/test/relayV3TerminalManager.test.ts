@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 
 import { createFakeRelayV3 } from "@zcode/shared/testing/fake-relay-v3";
@@ -16,6 +16,7 @@ import {
   relayV3KeyId,
   relayV3EnvelopeAad,
   sealRelayV3Envelope,
+  type RelayV3Device,
   type RelayV3Envelope,
   type RelayV3TerminalStatus,
 } from "@zcode/shared/remote-relay-v3";
@@ -31,6 +32,7 @@ import {
 // 选设备、配对、密文会话收发、workspace bridge port 投递、断开恢复 waiting。
 
 const PHONE = "+8613800138002";
+const TEST_PAIRING_SECRET = "A".repeat(43);
 
 class FakePort implements MessagePortLike {
   peer?: FakePort;
@@ -147,10 +149,15 @@ describe("Relay V3 控制端（P4，fake relay 集成）", () => {
     const target = devices.find((device) => device.device_sid === targetDeviceSid && device.online);
     expect(target?.meta?.name).toBe("target-desktop");
 
-    // 2. 连接（terminal 一次性密钥对；auth_init 携带公钥）。
-    await manager.connect(target!);
+    // 2. 连接（terminal 一次性密钥对；auth_init 携带公钥和带外配对 proof）。
+    await manager.connect(target!, TEST_PAIRING_SECRET);
     await waitFor(() => (manager.getStatus().phase === "active" ? true : null), "terminal active");
     expect(manager.getStatus().target?.deviceSid).toBe(targetDeviceSid);
+    const authInit = relay.messages.find(
+      (entry) =>
+        entry.role === "terminal" && (entry.message as { type?: string })?.type === "auth_init",
+    )?.message as { pairing_proof?: string } | undefined;
+    expect(authInit?.pairing_proof).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
     // 3. active 后自动 bootstrap：workspace 列表经状态推送到达控制端。
     const workspaces = await waitFor(
@@ -171,16 +178,54 @@ describe("Relay V3 控制端（P4，fake relay 集成）", () => {
     // 被控端 harness 校验到达即通过（rpc-frame 解密在 P1/P2 已覆盖）。
   }, 30_000);
 
+  it("带外指纹不一致时拒绝连接，不使用二次目录公钥", async () => {
+    await manager.disconnect();
+    await expect(
+      manager.connectByDeviceSid(
+        targetDeviceSid,
+        TEST_PAIRING_SECRET,
+        encodeRelayV3Base64Url(targetKeyPair.publicKey),
+        "0000000000000000",
+      ),
+    ).rejects.toThrow("fingerprint mismatch");
+    expect(manager.getStatus().phase).toBe("idle");
+  });
+
+  it("设备列表等待期间 disconnect 会取消旧连接请求", async () => {
+    await manager.disconnect();
+    let releaseList!: (devices: RelayV3Device[]) => void;
+    const listPromise = new Promise<RelayV3Device[]>((resolve) => {
+      releaseList = resolve;
+    });
+    const listSpy = vi.spyOn(manager, "listDevices").mockReturnValue(listPromise);
+    try {
+      const connecting = manager.connectByDeviceSid(
+        targetDeviceSid,
+        TEST_PAIRING_SECRET,
+        encodeRelayV3Base64Url(targetKeyPair.publicKey),
+      );
+      await manager.disconnect();
+      releaseList([]);
+      await expect(connecting).rejects.toThrow("terminal connect cancelled");
+      expect(manager.getStatus().phase).toBe("idle");
+    } finally {
+      listSpy.mockRestore();
+    }
+  });
+
   it("本机设备禁止连接（以 device_mid 识别）", async () => {
     await manager.disconnect();
     const keyPair = generateRelayV3KeyPair();
     await expect(
-      manager.connect({
-        device_sid: "d_self",
-        device_mid: "mid_self_test",
-        public_key: encodeRelayV3Base64Url(keyPair.publicKey),
-        meta: { name: "self-desktop" },
-      }),
+      manager.connect(
+        {
+          device_sid: "d_self",
+          device_mid: "mid_self_test",
+          public_key: encodeRelayV3Base64Url(keyPair.publicKey),
+          meta: { name: "self-desktop" },
+        },
+        TEST_PAIRING_SECRET,
+      ),
     ).rejects.toThrow("cannot connect to this device");
     expect(manager.getStatus().phase).toBe("idle");
   });

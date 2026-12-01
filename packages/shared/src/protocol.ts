@@ -568,5 +568,12 @@ export interface AppSettings {
       workspacePath: string;
       workspaceIdentity?: string;
     };
+    /**
+     * 桌面互控 pairing proof 准入策略；缺省 false 是手机 Web 兼容模式。
+     * false 时恶意 relay 可省略 proof 伪装 terminal；true 只接受有效 proof。
+     */
+    requirePairingProof?: boolean;
+    /** 欢迎页登录门禁已被用户跳过；登出/切地址不重置（docs/ui/relay-login.md §2）。 */
+    loginGateDismissed?: boolean;
   };
 }

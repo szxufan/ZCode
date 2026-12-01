@@ -3,6 +3,8 @@ import { BrowserWindow, ipcMain } from "electron";
 import { PlatformChannels } from "@zcode/shared";
 import {
   decodeRelayV3Base64Url,
+  isValidRelayV3PairingSecret,
+  relayV3DeviceFingerprint,
   relayV3KeyId,
   RelayV3BusinessError,
   RelayV3HttpClient,
@@ -98,6 +100,16 @@ export function registerRelayV3DeviceIpc(
       return result;
     },
   );
+
+  ipcMain.handle(
+    PlatformChannels.RelayV3SetRequirePairingProof,
+    async (_event, value: { required?: unknown }) => {
+      if (typeof value?.required !== "boolean") return { ok: false as const };
+      return manager.setRequirePairingProof(value.required);
+    },
+  );
+
+  ipcMain.handle(PlatformChannels.RelayV3DismissLoginGate, () => manager.dismissLoginGate());
 }
 
 export function registerRelayV3TerminalIpc(manager: RelayV3TerminalManager): void {
@@ -181,17 +193,64 @@ export function registerRelayV3TerminalIpc(manager: RelayV3TerminalManager): voi
 
   ipcMain.handle(
     PlatformChannels.RelayV3TerminalConnect,
-    (_event, value: { deviceSid?: string }) => {
+    (
+      _event,
+      value: {
+        deviceSid?: string;
+        pairingSecret?: string;
+        devicePublicKey?: string;
+        expectedFingerprint?: string;
+      },
+    ) => {
       if (typeof value?.deviceSid !== "string" || !value.deviceSid) {
-        return { ok: false as const, message: "invalid deviceSid" };
+        return { ok: false as const, reason: "invalid-device", message: "invalid deviceSid" };
+      }
+      if (
+        typeof value.pairingSecret !== "string" ||
+        !isValidRelayV3PairingSecret(value.pairingSecret)
+      ) {
+        return {
+          ok: false as const,
+          reason: "invalid-pairing-secret",
+          message: "invalid pairing secret",
+        };
+      }
+      if (
+        typeof value.devicePublicKey !== "string" ||
+        !relayV3DeviceFingerprint(value.devicePublicKey)
+      ) {
+        return { ok: false as const, reason: "invalid-public-key", message: "invalid public key" };
+      }
+      if (
+        value.expectedFingerprint !== undefined &&
+        typeof value.expectedFingerprint !== "string"
+      ) {
+        return {
+          ok: false as const,
+          reason: "invalid-fingerprint",
+          message: "invalid fingerprint",
+        };
       }
       return manager
-        .connectByDeviceSid(value.deviceSid)
+        .connectByDeviceSid(
+          value.deviceSid,
+          value.pairingSecret,
+          value.devicePublicKey,
+          value.expectedFingerprint,
+        )
         .then(() => ({ ok: true as const }))
-        .catch((error: unknown) => ({
-          ok: false as const,
-          message: error instanceof Error ? error.message : String(error),
-        }));
+        .catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          return {
+            ok: false as const,
+            reason: message.includes("fingerprint")
+              ? "fingerprint-mismatch"
+              : message.includes("pairing")
+                ? "pairing-failed"
+                : "connect-failed",
+            message,
+          };
+        });
     },
   );
 

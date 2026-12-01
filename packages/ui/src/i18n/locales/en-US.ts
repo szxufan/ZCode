@@ -1930,6 +1930,7 @@ const enUS: Record<string, string> = {
   "login.relay.title": "Connect relay account",
   "login.copyright": "© 2026 ZCode All rights reserved.",
   "login.relay.description": "Sign in with your relay account to start using ZCode",
+  "login.relay.skip": "Skip",
   "login.credentialStore.title": "Credential storage needs recovery",
   "login.credentialStore.description":
     "The credential file is damaged. You can back it up and create an empty credential store.",
@@ -8958,6 +8959,20 @@ const enUS: Record<string, string> = {
   "settings.remoteControl.phase.waiting": "Waiting for a phone",
   "settings.remoteControl.phase.active": "Connected",
   "settings.remoteControl.phase.error": "Failed",
+  "settings.remoteControl.pairing.title": "Desktop control pairing secret",
+  "settings.remoteControl.pairing.requireProof": "Require pairing proof",
+  "settings.remoteControl.pairing.requireProofHint":
+    "Only desktop controllers with a valid proof are accepted; phone browsers will be rejected.",
+  "settings.remoteControl.pairing.insecureWarning":
+    "Unverified terminals are currently allowed: a malicious relay can impersonate a controller and read control data. Enable this only temporarily for phone browser compatibility.",
+  "settings.remoteControl.pairing.secret": "Pairing secret",
+  "settings.remoteControl.pairing.hint":
+    "Once remote control starts, copy this secret to the desktop controller.",
+  "settings.remoteControl.pairing.copy": "Copy secret",
+  "settings.remoteControl.pairing.copied": "Pairing secret copied",
+  "settings.remoteControl.pairing.copyFailed": "Copy failed. Select the secret above manually.",
+  "settings.remoteControl.pairing.settingFailed":
+    "Could not save the pairing proof setting. Try again.",
   "settings.remoteControl.qr.title": "Scan to connect",
   "settings.remoteControl.qr.alt": "Remote control QR code",
   "settings.remoteControl.qr.hint":
@@ -8983,6 +8998,15 @@ const enUS: Record<string, string> = {
     "Enter a fingerprint obtained out of band; only a matching device will be connected.",
   "settings.remoteControl.terminal.keyMismatch":
     "Public key fingerprint mismatch. Connection refused to prevent interception.",
+  "settings.remoteControl.terminal.pairingSecret": "Target computer pairing secret",
+  "settings.remoteControl.terminal.pairingSecretPlaceholder":
+    "Paste the 43-character pairing secret",
+  "settings.remoteControl.terminal.pairingSecretHint":
+    "Copy the pairing secret from the target computer settings to prove this controller's identity.",
+  "settings.remoteControl.terminal.invalidPairingSecret":
+    "Invalid pairing secret format. Copy it again.",
+  "settings.remoteControl.terminal.connectFailed":
+    "Connection failed. Check the pairing secret and target state.",
   "settings.remoteControl.terminal.confirmTitle": "Connect to {name}",
   "settings.remoteControl.terminal.confirmConnect": "Confirm connection",
   "settings.remoteControl.terminal.open": "Open",

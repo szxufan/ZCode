@@ -12,6 +12,7 @@ import {
   RelayV3ConnectionError,
   RelayV3TransportCore,
   type RelayV3Role,
+  type RelayV3TransportCoreOptions,
   type RelayV3TransportSocket,
   type RelayV3TransportState,
 } from "@zcode/shared/remote-relay-v3";
@@ -37,9 +38,14 @@ interface Harness {
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-function createHarness(role: RelayV3Role = "device"): Harness {
+function createHarness(
+  role: RelayV3Role = "device",
+  verifyPairing?: RelayV3TransportCoreOptions["verifyPairing"],
+  devicePublicKey = generateRelayV3KeyPair().publicKey,
+): Harness {
   const deviceKeys = generateRelayV3KeyPair();
-  const kid = relayV3KeyId(deviceKeys.publicKey);
+  const terminalKeys = generateRelayV3KeyPair();
+  const kid = relayV3KeyId(devicePublicKey);
 
   const states: RelayV3TransportState[] = [];
   const sent: string[] = [];
@@ -86,7 +92,7 @@ function createHarness(role: RelayV3Role = "device"): Harness {
         ? {
             type: "auth_init",
             device_sid: "sid_1",
-            terminal_public_key: encodeRelayV3Base64Url(generateRelayV3KeyPair().publicKey),
+            terminal_public_key: encodeRelayV3Base64Url(terminalKeys.publicKey),
           }
         : {
             type: "auth_init",
@@ -94,9 +100,15 @@ function createHarness(role: RelayV3Role = "device"): Harness {
             meta: { name: "test-device", platform: "darwin" },
           },
     deriveSessionKey: ({ terminalPublicKey }) =>
-      terminalPublicKey
-        ? deriveRelayV3SessionKey(deviceKeys.privateKey, decodeRelayV3Base64Url(terminalPublicKey))
-        : null,
+      role === "terminal"
+        ? deriveRelayV3SessionKey(terminalKeys.privateKey, devicePublicKey)
+        : terminalPublicKey
+          ? deriveRelayV3SessionKey(
+              deviceKeys.privateKey,
+              decodeRelayV3Base64Url(terminalPublicKey),
+            )
+          : null,
+    verifyPairing,
     onState: (state) => states.push(state),
     onAppPayload: (payload) => payloads.push(payload),
     onProtocolFault: (kind) => faults.push(kind),
@@ -207,6 +219,148 @@ describe("Relay V3 transport core", () => {
       new TextEncoder().encode(JSON.stringify({ zcode_type: "app-error", code: "x" })),
     );
     harness.core.stop();
+  });
+
+  it("pairing proof 校验通过才进入 matched，失败不派生密钥", async () => {
+    const terminalKeys = generateRelayV3KeyPair();
+    const matchedAck = {
+      type: "pair_status_ack" as const,
+      terminal_sid: "tsid_pairing",
+      pair_status: "matched" as const,
+      terminal_public_key: encodeRelayV3Base64Url(terminalKeys.publicKey),
+      pairing_proof: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8",
+    };
+
+    const ok = createHarness("device", ({ pairingProof }) => Boolean(pairingProof));
+    ok.core.start();
+    await flush();
+    ok.serverPush(JSON.stringify(matchedAck));
+    expect(ok.states.at(-1)?.phase).toBe("matched");
+    // 心跳 matched ACK 再次携带同一准入信息，不得把已配对连接误判为失败。
+    ok.serverPush(JSON.stringify(matchedAck));
+    expect(ok.states.at(-1)?.phase).toBe("matched");
+
+    const rejected = createHarness("device", () => false);
+    rejected.core.start();
+    await flush();
+    rejected.serverPush(JSON.stringify(matchedAck));
+    expect(rejected.states.at(-1)?.phase).toBe("failed");
+    expect(rejected.states.at(-1)?.failure).toMatchObject({ kind: "pairing-failed" });
+    expect(rejected.faults).toContain("pairing-rejected");
+  });
+
+  it("兼容模式允许缺失 proof；强制模式拒绝缺失 proof", async () => {
+    const terminalKeys = generateRelayV3KeyPair();
+    const ack = {
+      type: "pair_status_ack" as const,
+      terminal_sid: "tsid_compat",
+      pair_status: "matched" as const,
+      terminal_public_key: encodeRelayV3Base64Url(terminalKeys.publicKey),
+    };
+    const compatible = createHarness("device", ({ pairingProof }) => !pairingProof);
+    compatible.core.start();
+    await flush();
+    compatible.serverPush(JSON.stringify(ack));
+    expect(compatible.states.at(-1)?.phase).toBe("matched");
+
+    const required = createHarness("device", ({ pairingProof }) => Boolean(pairingProof));
+    required.core.start();
+    await flush();
+    required.serverPush(JSON.stringify(ack));
+    expect(required.states.at(-1)?.failure).toMatchObject({ kind: "pairing-failed" });
+  });
+
+  it("device 不能仅凭 auth_ack matched 绕过 pairing 校验", async () => {
+    let verified = false;
+    const harness = createHarness("device", () => {
+      verified = true;
+      return false;
+    });
+    harness.core.start();
+    await flush();
+    harness.serverPush(
+      JSON.stringify({
+        type: "auth_ack",
+        device_sid: "sid_1",
+        terminal_sid: "t_1",
+        pair_status: "matched",
+      }),
+    );
+    expect(verified).toBe(false);
+    expect(harness.states.at(-1)?.phase).toBe("waiting");
+  });
+
+  it("合法 wire 格式的退化 X25519 公钥进入受控 pairing-failed，不抛异常", async () => {
+    const harness = createHarness("device", () => true);
+    harness.core.start();
+    await flush();
+    expect(() =>
+      harness.serverPush(
+        JSON.stringify({
+          type: "pair_status_ack",
+          terminal_sid: "t_1",
+          pair_status: "matched",
+          terminal_public_key: encodeRelayV3Base64Url(new Uint8Array(32)),
+          pairing_proof: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8",
+        }),
+      ),
+    ).not.toThrow();
+    expect(harness.states.at(-1)?.failure).toMatchObject({ kind: "pairing-failed" });
+  });
+
+  it("device 已通过 pair ack 匹配后，后续 auth_ack 不会降级或清密钥", async () => {
+    const harness = createHarness("device", () => true);
+    const terminalKeys = generateRelayV3KeyPair();
+    harness.core.start();
+    await flush();
+    harness.serverPush(
+      JSON.stringify({
+        type: "pair_status_ack",
+        terminal_sid: "t_1",
+        pair_status: "matched",
+        terminal_public_key: encodeRelayV3Base64Url(terminalKeys.publicKey),
+        pairing_proof: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8",
+      }),
+    );
+    expect(harness.states.at(-1)?.phase).toBe("matched");
+    harness.serverPush(
+      JSON.stringify({
+        type: "auth_ack",
+        device_sid: "sid_1",
+        terminal_sid: "",
+        pair_status: "matched",
+      }),
+    );
+    expect(harness.states.at(-1)?.phase).toBe("matched");
+    expect(harness.core.send({ zcode_type: "probe" })).toBe(true);
+  });
+
+  it("terminal 收到不带自身公钥的 matched ack 时仍派生会话密钥", async () => {
+    const harness = createHarness("terminal");
+    harness.core.start();
+    await flush();
+    harness.serverPush(
+      JSON.stringify({ type: "pair_status_ack", terminal_sid: "t_1", pair_status: "matched" }),
+    );
+    expect(harness.states.at(-1)?.phase).toBe("matched");
+    expect(harness.core.send({ zcode_type: "probe" })).toBe(true);
+  });
+
+  it("terminal auth_ack matched 的退化 device 公钥进入受控失败", async () => {
+    const harness = createHarness("terminal", undefined, new Uint8Array(32));
+    harness.core.start();
+    await flush();
+    expect(() =>
+      harness.serverPush(
+        JSON.stringify({
+          type: "auth_ack",
+          device_sid: "sid_1",
+          terminal_sid: "t_1",
+          pair_status: "matched",
+        }),
+      ),
+    ).not.toThrow();
+    expect(harness.states.at(-1)?.failure).toMatchObject({ kind: "pairing-failed" });
   });
 
   it("解密失败：记录 decrypt-failed 并断开重建（不静默丢弃）", async () => {

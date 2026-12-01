@@ -5,6 +5,7 @@ import {
   parseRelayV3HttpResponse,
   RELAY_V3_BUSINESS_CODES as CODES,
   RELAY_V3_HTTP,
+  type RelayV3Device,
   type RelayV3HttpOperation,
   type RelayV3IncomingMessage,
 } from "@zcode/shared/remote-relay-v3";
@@ -209,10 +210,15 @@ export function defineRelayV3ConsistencyMatrix(setup: RelayV3ConsistencySetup): 
         expect(record?.online).toBe(true);
         expect(record?.meta.name).toBe("桌面");
         await socket.close();
-        const listAfter = await relayV3Request(target, "list", undefined, access);
-        const recordAfter = listAfter.parsed?.data?.find(
-          (item) => item.device_sid === device.device_sid,
-        );
+        let recordAfter: RelayV3Device | undefined;
+        for (let attempt = 0; attempt < 50; attempt += 1) {
+          const listAfter = await relayV3Request(target, "list", undefined, access);
+          recordAfter = listAfter.parsed?.data?.find(
+            (item) => item.device_sid === device.device_sid,
+          );
+          if (recordAfter?.online === false) break;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
         expect(recordAfter?.online).toBe(false);
         expect(recordAfter?.meta.name).toBe("桌面");
       } finally {
@@ -229,11 +235,13 @@ export function defineRelayV3ConsistencyMatrix(setup: RelayV3ConsistencySetup): 
         deviceSocket.send({ type: "auth_init", device_sid: device.device_sid });
         await deviceSocket.next(isType("auth_ack"));
         const terminalKeys = generateRelayV3KeyPair();
+        const pairingProof = toBase64Url(new Uint8Array(32).fill(7));
         const terminalSocket = await openRelaySocket(target, access, "terminal");
         terminalSocket.send({
           type: "auth_init",
           device_sid: device.device_sid,
           terminal_public_key: toBase64Url(terminalKeys.publicKey),
+          pairing_proof: pairingProof,
         });
         const ack = await terminalSocket.next(isType("auth_ack"));
         expect(ack.pair_status).toBe("matched");
@@ -242,6 +250,40 @@ export function defineRelayV3ConsistencyMatrix(setup: RelayV3ConsistencySetup): 
         expect(deviceNotice.pair_status).toBe("matched");
         expect(deviceNotice.terminal_sid).toBe(ack.terminal_sid);
         expect(deviceNotice.terminal_public_key).toBe(toBase64Url(terminalKeys.publicKey));
+        expect(deviceNotice.pairing_proof).toBe(pairingProof);
+        deviceSocket.send({ type: "pair_status_query" });
+        const heartbeatAck = await deviceSocket.next(isType("pair_status_ack"));
+        expect(heartbeatAck.terminal_public_key).toBe(toBase64Url(terminalKeys.publicKey));
+        expect(heartbeatAck.pairing_proof).toBe(pairingProof);
+        await deviceSocket.close();
+        await terminalSocket.close();
+      } finally {
+        await cleanup();
+      }
+    });
+
+    it("terminal 先上线时，device 后上线也立即收到公钥与 proof", async () => {
+      const { target, cleanup } = await setup();
+      try {
+        const { access } = await login(target, "+8613800138011");
+        const { device } = await registerDevice(target, access, "mid-consistency-terminal-first");
+        const terminalKeys = generateRelayV3KeyPair();
+        const pairingProof = toBase64Url(new Uint8Array(32).fill(9));
+        const terminalSocket = await openRelaySocket(target, access, "terminal");
+        terminalSocket.send({
+          type: "auth_init",
+          device_sid: device.device_sid,
+          terminal_public_key: toBase64Url(terminalKeys.publicKey),
+          pairing_proof: pairingProof,
+        });
+        expect((await terminalSocket.next(isType("auth_ack"))).pair_status).toBe("waiting");
+
+        const deviceSocket = await openRelaySocket(target, access, "device");
+        deviceSocket.send({ type: "auth_init", device_sid: device.device_sid });
+        expect((await deviceSocket.next(isType("auth_ack"))).pair_status).toBe("matched");
+        const deviceNotice = await deviceSocket.next(isType("pair_status_ack"));
+        expect(deviceNotice.terminal_public_key).toBe(toBase64Url(terminalKeys.publicKey));
+        expect(deviceNotice.pairing_proof).toBe(pairingProof);
         await deviceSocket.close();
         await terminalSocket.close();
       } finally {

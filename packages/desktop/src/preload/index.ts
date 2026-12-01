@@ -454,15 +454,31 @@ contextBridge.exposeInMainWorld("zcode", {
     endpointOrigin: string,
   ): Promise<import("@zcode/shared/remote-relay-v3/desktop.js").RelayV3ConfigureEndpointResult> =>
     ipcRenderer.invoke(PlatformChannels.RelayV3ConfigureEndpoint, { endpointOrigin }),
+  /** Relay V3 远控（device）：原子更新本机 pairing proof 策略 */
+  relayV3SetRequirePairingProof: (required: boolean): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke(PlatformChannels.RelayV3SetRequirePairingProof, { required }),
+  /** Relay V3 远控（device）：记录欢迎页登录门禁已被跳过（持久化，登出不重置） */
+  relayV3DismissLoginGate: (): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke(PlatformChannels.RelayV3DismissLoginGate),
   /** Relay V3 控制端（P4）：列同账号可控制设备 */
   relayV3TerminalList: (): Promise<{
     ok: boolean;
     devices?: import("@zcode/shared/remote-relay-v3").RelayV3Device[];
     message?: string;
   }> => ipcRenderer.invoke(PlatformChannels.RelayV3TerminalList),
-  /** Relay V3 控制端：连接目标设备 */
-  relayV3TerminalConnect: (deviceSid: string): Promise<{ ok: boolean; message?: string }> =>
-    ipcRenderer.invoke(PlatformChannels.RelayV3TerminalConnect, { deviceSid }),
+  /** Relay V3 控制端：连接目标设备（带外 pairing secret 交给 main 计算 proof） */
+  relayV3TerminalConnect: (
+    deviceSid: string,
+    pairingSecret: string,
+    devicePublicKey: string,
+    expectedFingerprint?: string,
+  ): Promise<{ ok: boolean; reason?: string; message?: string }> =>
+    ipcRenderer.invoke(PlatformChannels.RelayV3TerminalConnect, {
+      deviceSid,
+      pairingSecret,
+      devicePublicKey,
+      expectedFingerprint,
+    }),
   /** Relay V3 控制端：断开控制连接 */
   relayV3TerminalDisconnect: (): Promise<void> =>
     ipcRenderer.invoke(PlatformChannels.RelayV3TerminalDisconnect),

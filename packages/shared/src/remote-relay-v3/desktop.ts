@@ -40,6 +40,7 @@ export type RelayV3DesktopFailureKind =
   | "relay-unavailable"
   | "session-conflict"
   | "auth-failed"
+  | "pairing-failed"
   | "device-offline"
   | "stopped";
 
@@ -56,6 +57,12 @@ export interface RelayV3DesktopStatus {
   deviceMid: string;
   /** 配对可用（waiting/active）后的扫码 URL；base 指向 relay 静态页（§5.3/§5.4）。 */
   qrUrl: string | null;
+  /** 桌面互控带外配对密钥；只经本机状态投影展示，不进二维码/日志/设置。 */
+  pairingSecret?: string | null;
+  /** 本机 pairing proof 准入策略；缺省 false 为手机 Web 兼容模式。 */
+  requirePairingProof: boolean;
+  /** 欢迎页登录门禁是否已被用户跳过（App settings 持久化，登出不重置）。 */
+  loginGateDismissed: boolean;
   /** relay endpoint origin（设置项，供 UI 展示）。 */
   relayOrigin: string | null;
 }

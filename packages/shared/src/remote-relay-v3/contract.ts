@@ -90,8 +90,9 @@ export function parseRelayV3Envelope(value: unknown): RelayV3Envelope | null {
 
 // WebSocket 消息（§5.2）
 
-// auth_init：两角色都携带目标 device_sid（配对按 (SID, role) 路由，§5.2）；
-// device 侧可选 meta，terminal 侧必填 terminal_public_key（§4.2）。
+// auth_init：两角色都携带 device_sid；device 可选 meta，terminal 必填公钥；
+// pairing_proof 可选供手机 Web 兼容，被控端策略决定缺失是否准入（§4.2/§5.2）。
+const pairingProofBase64Url = publicKeyBase64Url;
 const authInitDevice = z.strictObject({
   type: z.literal("auth_init"),
   device_sid: deviceSid,
@@ -102,6 +103,7 @@ const authInitTerminal = z.strictObject({
   type: z.literal("auth_init"),
   device_sid: deviceSid,
   terminal_public_key: publicKeyBase64Url,
+  pairing_proof: pairingProofBase64Url.optional(),
   client_ts: unixSeconds.optional(),
 });
 const pairStatusQuery = z.strictObject({
@@ -137,9 +139,9 @@ const pairStatusAck = z.strictObject({
   type: z.literal("pair_status_ack"),
   terminal_sid: z.string(),
   pair_status: pairStatus,
-  // matched 且接收方为 device 时由 relay 从 terminal 的 auth_init 透传（§4.2：
-  // 桌面从 terminal 的 auth_init 取得 terminal 公钥；公钥本就明文可见）。
+  // matched 且接收方为 device 时由 relay 原样透传；proof 由 device 用带外 secret 校验。
   terminal_public_key: publicKeyBase64Url.optional(),
+  pairing_proof: pairingProofBase64Url.optional(),
   server_ts: unixSeconds.optional(),
 });
 const incomingData = z.strictObject({

@@ -21,6 +21,7 @@ import {
 let relay: RelayV3TestFixture | undefined;
 
 const loginButton = () => $('[data-testid="relay-v3-login"]');
+const skipButton = () => $('[data-testid="relay-v3-login-skip"]');
 const notice = () => $('[data-testid="relay-v3-notice"]');
 
 describe("应用登录：relay v3 欢迎页", () => {
@@ -53,7 +54,23 @@ describe("应用登录：relay v3 欢迎页", () => {
     expect(await isRelayWelcomeVisible()).toBe(true);
   });
 
-  it("RL02：保存地址 → 发短信 → 填验证码登录后进入工作区", async () => {
+  it("RL02：点「跳过」后欢迎页关闭并进入工作区，不要求登录", async () => {
+    await skipButton().waitForDisplayed({ timeout: 15_000 });
+    await clickTestIdByDom("relay-v3-login-skip");
+    await browser.waitUntil(() => isRelayWelcomeVisible().then((visible) => !visible), {
+      timeout: 30_000,
+      timeoutMsg: "点击跳过后欢迎页没有关闭",
+    });
+    await waitForDefaultWorkspaceReady(30_000);
+    expect(await isRelayWelcomeVisible()).toBe(false);
+  });
+
+  it("RL03：跳过后从侧边栏重开登录页，保存地址 → 发短信 → 登录进入工作区", async () => {
+    // Radix DropdownMenu 触发器依赖 pointerdown，DOM click 不会展开菜单。
+    await clickTestIdByWebDriver(TID_LOGIN_TRIGGER);
+    await clickTestIdByDom(TID_LOGIN_MENU_ITEM);
+    await loginButton().waitForDisplayed({ timeout: 30_000 });
+
     const endpoint = process.env.ZCODE_E2E_RELAY_V3_URL;
     expect(endpoint).toBeTruthy();
     await setInputValueByTestIdDom("relay-v3-endpoint-input", endpoint!);
@@ -70,6 +87,9 @@ describe("应用登录：relay v3 欢迎页", () => {
       { timeout: 15_000, timeoutMsg: "relay 服务器地址没有保存成功" },
     );
 
+    // 跳过已卸载欢迎页，RL01 填过的手机号不会延续；重开的登录页必须重新填手机号，
+    // 否则 send-code 因 phone 为空保持 disabled。
+    await setInputValueByTestIdDom("relay-v3-phone", E2E_RELAY_PHONE);
     await clickTestIdByDom("relay-v3-send-code");
     const code = relay!.smsCode(E2E_RELAY_PHONE);
     expect(code).toMatch(/^\d{6}$/);
@@ -82,7 +102,7 @@ describe("应用登录：relay v3 欢迎页", () => {
     await waitForDefaultWorkspaceReady(30_000);
   });
 
-  it("RL03：已登录时侧边栏「连接使用」不会卡在登录页", async () => {
+  it("RL04：已登录时侧边栏「连接使用」不会卡在登录页", async () => {
     // Radix DropdownMenu 触发器依赖 pointerdown，DOM click 不会展开菜单。
     await clickTestIdByWebDriver(TID_LOGIN_TRIGGER);
     await clickTestIdByDom(TID_LOGIN_MENU_ITEM);

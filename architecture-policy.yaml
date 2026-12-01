@@ -2548,3 +2548,8 @@ exceptions:
     paths:
       - apps/zcode-cli/packages/cli/src/browser-state-option.ts
     reason: --browser-state 与 --no-browser-state 的参数校验与来源解析（docs/browser-use/2026-11-17-cli-browser-state-spec.md §4），只被已有 unmanaged 的 CLI 入口 run.ts 调用。不新增模块边界或状态 owner；接管整个 zcode-cli 不在本次范围内。
+  - id: relay-v3-device-manager-login-gate-size
+    rule: max-file-lines
+    paths:
+      - packages/desktop/src/main/remote-relay-v3/relayV3DeviceManager.ts
+    reason: relay v3 被控端运行态的唯一 owner；欢迎页登录门禁跳过（docs/ui/relay-login.md §2）与 requirePairingProof 同构（settings 队列化 RMW + status 广播），语义必须留在本 owner 内。本分支持续扩展该状态机，拆分 owner 交给独立的模块接管任务，不为行数机械拆状态。

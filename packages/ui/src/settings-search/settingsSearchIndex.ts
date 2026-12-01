@@ -319,6 +319,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     description: "settings.remoteControl.server.hint",
     visibility: "desktop",
   },
+  {
+    id: "settings.remoteControl.pairing.requireProof",
+    section: "remoteControl",
+    description: "settings.remoteControl.pairing.requireProofHint",
+    visibility: "desktop",
+  },
 ] as const satisfies readonly {
   id: string;
   section: SettingsSectionId;

@@ -7,6 +7,7 @@ import WebSocket from "ws";
 
 import { createFakeRelayV3 } from "@zcode/shared/testing/fake-relay-v3";
 import {
+  computeRelayV3PairingProof,
   decodeRelayV3Base64Url,
   deriveRelayV3SessionKey,
   encodeRelayV3Base64Url,
@@ -193,6 +194,7 @@ describe("Relay V3 device manager（P1，fake relay 集成）", () => {
     expect(new URL(status.qrUrl ?? "").pathname).toBe("/remote/v4/");
     expect(status.qrUrl).toContain(status.deviceSid);
     expect(status.qrUrl).toContain("mid_test_123");
+    expect(status.pairingSecret).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
     // 4. terminal 侧：取设备公钥（HTTP 列表）→ terminal token → WS 配对。
     const listResponse = await fetch(`${relay.httpUrl}/v3/device`, {
@@ -272,11 +274,19 @@ describe("Relay V3 device manager（P1，fake relay 集成）", () => {
       terminalIncoming.push(JSON.parse(data.toString()));
     });
     await new Promise<void>((resolve) => terminalSocket.once("open", resolve));
+    const terminalPublicKeyB64 = encodeRelayV3Base64Url(terminalKeys.publicKey);
+    const pairingProof = computeRelayV3PairingProof(
+      status.pairingSecret!,
+      status.deviceSid!,
+      terminalPublicKeyB64,
+    );
+    expect(pairingProof).toBeTruthy();
     terminalSocket.send(
       JSON.stringify({
         type: "auth_init",
         device_sid: status.deviceSid,
-        terminal_public_key: encodeRelayV3Base64Url(terminalKeys.publicKey),
+        terminal_public_key: terminalPublicKeyB64,
+        pairing_proof: pairingProof,
       }),
     );
 
@@ -366,6 +376,7 @@ describe("Relay V3 device manager（P1，fake relay 集成）", () => {
 
     // 8. 私钥不进日志（AGENTS 日志边界）。
     await harness.manager.stop();
+    expect(harness.manager.getStatus().pairingSecret).toBeNull();
     const identityFile = join(harness.configDir, "relay-v3-device.json");
     const identityRaw = await import("node:fs/promises").then((fs) =>
       fs.readFile(identityFile, "utf-8"),
@@ -723,4 +734,68 @@ describe("Relay V3 device manager：重启恢复启用意图", () => {
     expect(second.getStatus().phase).toBe("idle");
     second.dispose();
   }, 30_000);
+});
+
+describe("Relay V3 device manager：欢迎页登录门禁跳过（docs/ui/relay-login.md §2）", () => {
+  let configDir: string;
+  let settingsStore: { relayV3?: { loginGateDismissed?: boolean } };
+
+  beforeEach(() => {
+    configDir = mkdtempSync(join(tmpdir(), "relay-v3-gate-"));
+    settingsStore = {};
+  });
+
+  afterEach(() => {
+    rmSync(configDir, { recursive: true, force: true });
+  });
+
+  function createManager(statuses: RelayV3DesktopStatus[]): RelayV3DeviceManager {
+    return new RelayV3DeviceManager({
+      logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+      appVersion: "4.0.8-test",
+      getRelayConfig: () => ({
+        endpointOrigin: null,
+        staticPageBaseUrl: null,
+        // 与 main/index.ts 同构：配置读 settings 缓存，重启后门禁事实仍在。
+        loginGateDismissed: settingsStore.relayV3?.loginGateDismissed === true,
+      }),
+      settings: {
+        read: () => Promise.resolve({ relayV3: settingsStore.relayV3 } as never),
+        patch: async (patch) => {
+          // 与 settingService.update 一致：relayV3 子对象整体替换（SettingsStore 队列化 RMW）。
+          settingsStore.relayV3 = patch.relayV3 as typeof settingsStore.relayV3;
+        },
+      },
+      configDir,
+      hostname: "gate-host",
+      platform: "win32",
+      resolveDeviceMid: () => "mid_gate",
+      attachHostPort: () => {},
+      detachHostPort: () => {},
+      createMessageChannel: createPortPair,
+      broadcastStatus: (status) => statuses.push(status),
+    });
+  }
+
+  it("跳过后落盘并广播 loginGateDismissed=true；登出不重置；重启后仍生效", async () => {
+    const statuses: RelayV3DesktopStatus[] = [];
+    const manager = createManager(statuses);
+    expect(manager.getStatus().loginGateDismissed).toBe(false);
+
+    expect((await manager.dismissLoginGate()).ok).toBe(true);
+    expect(settingsStore.relayV3?.loginGateDismissed).toBe(true);
+    // 广播投影必须带上门禁事实，renderer 才能据单条 status 放行（spec §2 事件顺序）。
+    expect(statuses.at(-1)?.loginGateDismissed).toBe(true);
+
+    // 登出不重置跳过标志：唯一 owner 不在 logout 路径改写 relayV3.loginGateDismissed。
+    expect((await manager.logout()).ok).toBe(true);
+    expect(settingsStore.relayV3?.loginGateDismissed).toBe(true);
+    expect(manager.getStatus().loginGateDismissed).toBe(true);
+    manager.dispose();
+
+    // “新进程”：重建 manager 后从持久化设置恢复门禁事实，冷启动不再弹欢迎页。
+    const restarted = createManager(statuses);
+    expect(restarted.getStatus().loginGateDismissed).toBe(true);
+    restarted.dispose();
+  });
 });

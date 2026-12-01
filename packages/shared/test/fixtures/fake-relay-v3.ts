@@ -29,6 +29,8 @@ interface Connection {
   role: RelayV3Role;
   deviceSid?: string;
   terminalSid: string;
+  terminalPublicKey?: string;
+  pairingProof?: string;
   meta: RelayV3Meta;
 }
 
@@ -430,6 +432,7 @@ export async function createFakeRelayV3(options: FakeRelayV3Options = {}) {
           // 角色与 auth_init 形态必须匹配（token 绑定角色，§5.2；与真实实现同语义）。
           const hasTerminalKey = "terminal_public_key" in parsed;
           const terminalPublicKey = hasTerminalKey ? parsed.terminal_public_key : "";
+          const pairingProof = "pairing_proof" in parsed ? parsed.pairing_proof : undefined;
           if (connection.role === "terminal" && !hasTerminalKey) {
             send(connection, { type: "error", code: "WRONG_PARAM" });
             ws.close();
@@ -447,6 +450,10 @@ export async function createFakeRelayV3(options: FakeRelayV3Options = {}) {
             return;
           }
           connection.deviceSid = parsed.device_sid;
+          if (connection.role === "terminal") {
+            connection.terminalPublicKey = terminalPublicKey;
+            connection.pairingProof = pairingProof;
+          }
           if ("meta" in parsed && parsed.meta) {
             connection.meta = parsed.meta;
             if (connection.role === "device") device.view.meta = parsed.meta;
@@ -471,21 +478,35 @@ export async function createFakeRelayV3(options: FakeRelayV3Options = {}) {
           owners.set(parsed.device_sid, roles);
           const other = peer(connection);
           const pair_status = override ?? (other ? "matched" : "waiting");
-          if (other) {
-            send(other, {
-              type: "pair_status_ack",
-              pair_status,
-              terminal_sid:
-                connection.role === "terminal" ? connection.terminalSid : other.terminalSid,
-              ...(connection.role === "terminal" ? { terminal_public_key: terminalPublicKey } : {}),
-            });
-          }
           send(connection, {
             type: "auth_ack",
             device_sid: parsed.device_sid,
             terminal_sid: connection.terminalSid,
             pair_status,
           });
+          if (other) {
+            send(other, {
+              type: "pair_status_ack",
+              pair_status,
+              terminal_sid:
+                connection.role === "terminal" ? connection.terminalSid : other.terminalSid,
+              ...(connection.role === "terminal"
+                ? {
+                    terminal_public_key: terminalPublicKey,
+                    ...(pairingProof ? { pairing_proof: pairingProof } : {}),
+                  }
+                : {}),
+            });
+            if (connection.role === "device" && other.terminalPublicKey) {
+              send(connection, {
+                type: "pair_status_ack",
+                pair_status,
+                terminal_sid: other.terminalSid,
+                terminal_public_key: other.terminalPublicKey,
+                ...(other.pairingProof ? { pairing_proof: other.pairingProof } : {}),
+              });
+            }
+          }
         } else if (!connection.deviceSid) {
           send(connection, { type: "error", code: "AUTH_FAILED" });
           ws.close();
@@ -496,6 +517,12 @@ export async function createFakeRelayV3(options: FakeRelayV3Options = {}) {
             pair_status: override ?? (peer(connection) ? "matched" : "waiting"),
             terminal_sid:
               connection.role === "device" ? (terminal?.terminalSid ?? "") : connection.terminalSid,
+            ...(connection.role === "device" && terminal?.terminalPublicKey
+              ? {
+                  terminal_public_key: terminal.terminalPublicKey,
+                  ...(terminal.pairingProof ? { pairing_proof: terminal.pairingProof } : {}),
+                }
+              : {}),
           });
         } else {
           const other = peer(connection);

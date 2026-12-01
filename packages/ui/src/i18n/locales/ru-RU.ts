@@ -1534,6 +1534,7 @@ const ruRU: Record<string, string> = {
   // Welcome / Login
   "login.relay.title": "Подключить аккаунт relay",
   "login.relay.description": "Войдите с аккаунтом relay, чтобы начать работу с ZCode",
+  "login.relay.skip": "Пропустить",
   "login.oauth.regionTag.zai": "Global",
   "login.oauth.regionTag.bigmodel": "CN",
   "settings.onboardingDescription":

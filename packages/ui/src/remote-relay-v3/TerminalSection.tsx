@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { relayV3DeviceFingerprint, type RelayV3Device } from "@zcode/shared/remote-relay-v3";
+import {
+  isValidRelayV3PairingSecret,
+  relayV3DeviceFingerprint,
+  type RelayV3Device,
+} from "@zcode/shared/remote-relay-v3";
 
 import { Input } from "@/components/ui/input.js";
 import { Button } from "@/components/ui/button.js";
@@ -16,6 +20,7 @@ export function TerminalSection({ selfDeviceMid }: { selfDeviceMid: string | nul
   const [busy, setBusy] = useState(false);
   const [pendingDevice, setPendingDevice] = useState<RelayV3Device | null>(null);
   const [expectedFingerprint, setExpectedFingerprint] = useState("");
+  const [pairingSecret, setPairingSecret] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
 
   const refreshRef = useRef(terminal.refresh);
@@ -34,6 +39,7 @@ export function TerminalSection({ selfDeviceMid }: { selfDeviceMid: string | nul
   const clearPending = useCallback(() => {
     setPendingDevice(null);
     setExpectedFingerprint("");
+    setPairingSecret("");
   }, []);
 
   if (!terminal.supported) {
@@ -132,6 +138,7 @@ export function TerminalSection({ selfDeviceMid }: { selfDeviceMid: string | nul
                 onClick={() => {
                   setNotice(null);
                   setExpectedFingerprint("");
+                  setPairingSecret("");
                   setPendingDevice(device);
                 }}
               >
@@ -174,6 +181,23 @@ export function TerminalSection({ selfDeviceMid }: { selfDeviceMid: string | nul
           <p className="text-ui-xs text-foreground-subtle">
             {intl.formatMessage({ id: "settings.remoteControl.terminal.fingerprintHint" })}
           </p>
+          <Input
+            size="lg"
+            value={pairingSecret}
+            onChange={(event) => setPairingSecret(event.target.value.trim())}
+            placeholder={intl.formatMessage({
+              id: "settings.remoteControl.terminal.pairingSecretPlaceholder",
+            })}
+            inputMode="text"
+            maxLength={43}
+            spellCheck={false}
+            aria-label={intl.formatMessage({ id: "settings.remoteControl.terminal.pairingSecret" })}
+            data-testid="relay-v3-terminal-pairing-secret"
+            className="font-mono"
+          />
+          <p className="text-ui-xs text-foreground-subtle">
+            {intl.formatMessage({ id: "settings.remoteControl.terminal.pairingSecretHint" })}
+          </p>
           <div className="flex gap-2">
             <Button
               type="button"
@@ -181,7 +205,9 @@ export function TerminalSection({ selfDeviceMid }: { selfDeviceMid: string | nul
               disabled={busy}
               data-testid="relay-v3-terminal-confirm-connect"
               onClick={async () => {
-                const expected = expectedFingerprint.trim();
+                // 与 main 侧 `expectedFingerprint.toLowerCase()` 保持一致：keyId 输出小写 hex，
+                // 粘贴大写指纹不能误报 mismatch。
+                const expected = expectedFingerprint.trim().toLowerCase();
                 if (expected) {
                   const actual = relayV3DeviceFingerprint(pendingDevice.public_key);
                   if (!actual || actual !== expected) {
@@ -191,11 +217,37 @@ export function TerminalSection({ selfDeviceMid }: { selfDeviceMid: string | nul
                     return;
                   }
                 }
+                if (!isValidRelayV3PairingSecret(pairingSecret)) {
+                  setNotice(
+                    intl.formatMessage({
+                      id: "settings.remoteControl.terminal.invalidPairingSecret",
+                    }),
+                  );
+                  return;
+                }
                 setNotice(null);
                 setBusy(true);
-                await terminal.connect(pendingDevice.device_sid);
+                const result = await terminal.connect(
+                  pendingDevice.device_sid,
+                  pairingSecret,
+                  pendingDevice.public_key,
+                  expected || undefined,
+                );
                 setBusy(false);
-                clearPending();
+                if (result.ok) {
+                  clearPending();
+                } else {
+                  setNotice(
+                    intl.formatMessage({
+                      id:
+                        result.reason === "fingerprint-mismatch"
+                          ? "settings.remoteControl.terminal.keyMismatch"
+                          : result.reason === "invalid-pairing-secret"
+                            ? "settings.remoteControl.terminal.invalidPairingSecret"
+                            : "settings.remoteControl.terminal.connectFailed",
+                    }),
+                  );
+                }
               }}
             >
               {intl.formatMessage({ id: "settings.remoteControl.terminal.confirmConnect" })}

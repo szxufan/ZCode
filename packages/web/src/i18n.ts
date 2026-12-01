@@ -20,6 +20,8 @@ const STRINGS = {
     "devices.emptyHint": "在电脑端 ZCode 登录同一账号并开启远程控制，然后刷新列表。",
     "devices.loadFailed": "无法加载设备，请检查网络后刷新。",
     "devices.unnamed": "未命名设备",
+    "devices.browserSecurityWarning":
+      "安全提示：此页面由 relay 提供，无法安全保存桌面互控配对密钥。默认兼容模式下恶意 relay 可伪造控制端；防中间人请使用桌面控制端，并在目标电脑开启 pairing proof。",
     "devices.fingerprint": "公钥指纹 {fingerprint}",
     "devices.expectedFingerprint": "对方电脑公钥指纹（可选）",
     "devices.fingerprintHint": "从对方电脑带外获取指纹并填入；填写后仅连接指纹一致的设备。",
@@ -64,6 +66,8 @@ const STRINGS = {
       "Sign in with the same account on your computer, enable remote control, then refresh.",
     "devices.loadFailed": "Could not load devices. Check your connection and refresh.",
     "devices.unnamed": "Unnamed device",
+    "devices.browserSecurityWarning":
+      "Security notice: this page is served by the relay and cannot safely hold a desktop pairing secret. In the default compatibility mode a malicious relay can impersonate a controller. To prevent interception, use a desktop controller and enable pairing proof on the target computer.",
     "devices.fingerprint": "Public key fingerprint {fingerprint}",
     "devices.expectedFingerprint": "Expected public key fingerprint (optional)",
     "devices.fingerprintHint":

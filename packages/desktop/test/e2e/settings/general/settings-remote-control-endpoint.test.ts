@@ -64,6 +64,31 @@ describe("设置 → 远程控制：Relay 服务器地址", () => {
     expect(await saveButton().isEnabled()).toBe(false);
   });
 
+  it("RCE06：pairing proof 开关持久化；关闭时显示恶意 relay 强警告", async () => {
+    const row = $('[data-settings-search-id="settings.remoteControl.pairing.requireProof"]');
+    await row.waitForDisplayed({ timeout: 15000 });
+    const toggle = row.$('button[role="switch"]');
+    await toggle.waitForDisplayed({ timeout: 15000 });
+    await toggle.click();
+    await browser.waitUntil(
+      async () => (await readSettings()).relayV3?.requirePairingProof === true,
+      { timeout: 15000, timeoutMsg: "开启 pairing proof 后未持久化" },
+    );
+    await $('[data-testid="relay-v3-pairing-warning"]').waitForDisplayed({
+      reverse: true,
+      timeout: 15000,
+    });
+
+    await toggle.click();
+    await browser.waitUntil(
+      async () => (await readSettings()).relayV3?.requirePairingProof !== true,
+      { timeout: 15000, timeoutMsg: "关闭 pairing proof 后未持久化" },
+    );
+    const warning = $('[data-testid="relay-v3-pairing-warning"]');
+    await warning.waitForDisplayed({ timeout: 15000 });
+    expect(await warning.getText()).toMatch(/relay|中间人|impersonate/i);
+  });
+
   it("RCE02：非法地址就地报错且不落盘，修正输入后报错消失", async () => {
     await input().setValue("relay.e2e.example.com");
     await saveButton().click();

@@ -1555,6 +1555,7 @@ const jaJP: Record<string, string> = {
   // Welcome / Login
   "login.relay.title": "リレーアカウントに接続",
   "login.relay.description": "リレーアカウントでログインして ZCode を始めましょう",
+  "login.relay.skip": "スキップ",
   "login.oauth.regionTag.zai": "Global",
   "login.oauth.regionTag.bigmodel": "CN",
   "settings.onboardingDescription":

@@ -10,6 +10,7 @@ import {
   RelayV3TransportCore,
   type RelayV3AuthInit,
   type RelayV3KeyPair,
+  type RelayV3TransportCoreOptions,
   type RelayV3TransportSocket,
   type RelayV3TransportState,
 } from "@zcode/shared/remote-relay-v3";
@@ -31,7 +32,11 @@ export interface RelayV3DeviceTransportOptions {
   log: (message: string, fields?: Record<string, unknown>) => void;
   onState: (state: RelayV3TransportState) => void;
   onAppPayload: (payload: unknown) => void;
-  onProtocolFault?: (kind: "decrypt-failed" | "invalid-incoming" | "invalid-outgoing") => void;
+  onProtocolFault?: (
+    kind: "decrypt-failed" | "invalid-incoming" | "invalid-outgoing" | "pairing-rejected",
+  ) => void;
+  /** device 侧 pairing proof 校验；由 manager 注入 secret/策略，transport 不持有 secret。 */
+  verifyPairing?: RelayV3TransportCoreOptions["verifyPairing"];
   meta?: { name?: string; platform?: string; version?: string };
 }
 
@@ -57,6 +62,7 @@ export class RelayV3DeviceTransport {
       onState: options.onState,
       onAppPayload: options.onAppPayload,
       onProtocolFault: options.onProtocolFault,
+      verifyPairing: options.verifyPairing,
     });
   }
 
@@ -83,7 +89,11 @@ export class RelayV3DeviceTransport {
     }
     const accessToken = await this.options.acquireAccessToken();
     const client = new RelayV3HttpClient({ baseUrl, fetch: this.options.fetchImpl });
-    const { token } = await client.request("relayToken", { bearer: accessToken }, { role: "device" });
+    const { token } = await client.request(
+      "relayToken",
+      { bearer: accessToken },
+      { role: "device" },
+    );
     return this.connectSocket(baseUrl, token);
   }
 

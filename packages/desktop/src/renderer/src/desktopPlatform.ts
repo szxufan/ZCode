@@ -124,8 +124,7 @@ export function createDesktopPlatform(options: {
     // Relay V3 远控（device）：桥缺失（旧 preload）时按能力缺席处理，UI 不暴露入口。
     relayV3SyncWorkspaces: (workspaces) => window.zcode.relayV3SyncWorkspaces?.(workspaces),
     relayV3GetStatus: () =>
-      window.zcode.relayV3GetStatus?.() ??
-      Promise.reject(new Error("relay v3 bridge unavailable")),
+      window.zcode.relayV3GetStatus?.() ?? Promise.reject(new Error("relay v3 bridge unavailable")),
     onRelayV3StatusChanged: (handler) =>
       window.zcode.onRelayV3StatusChanged?.(handler) ?? (() => {}),
     relayV3SendSmsCode: (phone) =>
@@ -147,12 +146,22 @@ export function createDesktopPlatform(options: {
     relayV3ConfigureEndpoint: (rawOrigin) =>
       window.zcode.relayV3ConfigureEndpoint?.(rawOrigin) ??
       Promise.resolve({ ok: false as const, reason: "unavailable" as const }),
+    relayV3SetRequirePairingProof: (required) =>
+      window.zcode.relayV3SetRequirePairingProof?.(required) ??
+      Promise.resolve({ ok: false as const }),
+    relayV3DismissLoginGate: () =>
+      window.zcode.relayV3DismissLoginGate?.() ?? Promise.resolve({ ok: false as const }),
     // Relay V3 控制端（P4）：桥缺失时按能力缺席处理。
     relayV3TerminalList: () =>
-      window.zcode.relayV3TerminalList?.() ?? Promise.resolve({ ok: false, message: "unavailable" }),
-    relayV3TerminalConnect: (deviceSid) =>
-      window.zcode.relayV3TerminalConnect?.(deviceSid) ??
+      window.zcode.relayV3TerminalList?.() ??
       Promise.resolve({ ok: false, message: "unavailable" }),
+    relayV3TerminalConnect: (deviceSid, pairingSecret, devicePublicKey, expectedFingerprint) =>
+      window.zcode.relayV3TerminalConnect?.(
+        deviceSid,
+        pairingSecret,
+        devicePublicKey,
+        expectedFingerprint,
+      ) ?? Promise.resolve({ ok: false, reason: "unavailable", message: "unavailable" }),
     relayV3TerminalDisconnect: () =>
       window.zcode.relayV3TerminalDisconnect?.() ?? Promise.resolve(),
     relayV3TerminalOpenWorkspace: (workspaceKey) =>

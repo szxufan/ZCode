@@ -996,6 +996,12 @@ export interface IPlatformService {
    */
   relayV3ConfigureEndpoint?(rawOrigin: string): Promise<RelayV3ConfigureEndpointResult>;
 
+  /** 原子更新本机 pairing proof 准入策略；由 main owner read-modify-write。 */
+  relayV3SetRequirePairingProof?(required: boolean): Promise<{ ok: boolean }>;
+
+  /** 记录欢迎页登录门禁已被用户跳过；由 main 持久化并广播新状态（docs/ui/relay-login.md §2）。 */
+  relayV3DismissLoginGate?(): Promise<{ ok: boolean }>;
+
   // ----- Relay V3 控制端（P4，§6：桌面作为 terminal 连接其他电脑） -----
 
   /** 列出同账号可控制设备。 */
@@ -1005,8 +1011,13 @@ export interface IPlatformService {
     message?: string;
   }>;
 
-  /** 连接目标设备（terminal 角色）。 */
-  relayV3TerminalConnect?(deviceSid: string): Promise<{ ok: boolean; message?: string }>;
+  /** 连接目标设备（terminal 角色）；pairingSecret 来自被控端带外展示。 */
+  relayV3TerminalConnect?(
+    deviceSid: string,
+    pairingSecret: string,
+    devicePublicKey: string,
+    expectedFingerprint?: string,
+  ): Promise<{ ok: boolean; reason?: string; message?: string }>;
 
   /** 断开控制连接。 */
   relayV3TerminalDisconnect?(): Promise<void>;

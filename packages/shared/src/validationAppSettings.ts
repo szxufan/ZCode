@@ -116,6 +116,9 @@ const relayV3SettingsSchema = z
         workspaceIdentity: z.string().optional(),
       })
       .optional(),
+    requirePairingProof: z.boolean().optional(),
+    /** 欢迎页登录门禁已被用户跳过；登出/切地址不重置（docs/ui/relay-login.md §2）。 */
+    loginGateDismissed: z.boolean().optional(),
   })
   .strict();
 

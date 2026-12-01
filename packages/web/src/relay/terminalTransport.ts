@@ -23,7 +23,9 @@ export interface RelayV3TerminalTransportOptions {
   devicePublicKeyB64: string;
   onState: (state: RelayV3TransportState) => void;
   onAppPayload: (payload: unknown) => void;
-  onProtocolFault?: (kind: "decrypt-failed" | "invalid-incoming" | "invalid-outgoing") => void;
+  onProtocolFault?: (
+    kind: "decrypt-failed" | "invalid-incoming" | "invalid-outgoing" | "pairing-rejected",
+  ) => void;
   log?: (message: string, fields?: Record<string, unknown>) => void;
   /** WebSocket 工厂（浏览器默认 globalThis.WebSocket；Node 测试注入 ws）。 */
   createSocket?: (url: string) => RelayV3TerminalWebSocket;
@@ -84,7 +86,8 @@ export class RelayV3TerminalTransport {
         terminal_public_key: encodeRelayV3Base64Url(this.keyPair.publicKey),
       }),
       // terminal 建连前已知目标设备公钥（§4.2）。
-      deriveSessionKey: () => deriveRelayV3SessionKey(this.keyPair.privateKey, this.devicePublicKey),
+      deriveSessionKey: () =>
+        deriveRelayV3SessionKey(this.keyPair.privateKey, this.devicePublicKey),
       onState: options.onState,
       onAppPayload: options.onAppPayload,
       onProtocolFault: options.onProtocolFault,
