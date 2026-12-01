@@ -1,5 +1,16 @@
 # Changelog
 
+## [4.1.0](https://github.com/szxufan/ZCode/compare/v4.0.8...v4.1.0) (2026-12-01)
+
+### Features
+
+* **relay:** 桌面互控 pairing proof 准入与欢迎页登录门禁跳过 ([4941f16](https://github.com/szxufan/ZCode/commit/4941f16c7ed221769f44362c917d05b69712bcff))
+  * 被控端每次启动 transport 生成 32 字节带外 pairing secret，terminal 准入校验 HMAC proof，失败为 pairing-failed 且不触发设备身份重注册
+  * 控制端连接携带 pairing proof 与已核验设备公钥，指纹不一致拒绝连接，不再二次信任目录公钥；新增 requirePairingProof 开关与恶意 relay 强警告
+  * relay 原样透传 pairing_proof，auth_ack 先于 matched 通知，device 后上线立即收到 terminal 公钥与 proof
+  * 欢迎页新增「跳过」入口，loginGateDismissed 持久化到 relayV3 设置，登出不重置，跳过仍可从侧边栏主动登录
+  * 拆分 device manager 的设置队列、设备注册与状态投影辅助模块，补充 pairing/transport/设置项与登录门禁回归（单测 + E2E）
+
 ## [4.0.8](https://github.com/szxufan/ZCode/compare/v4.0.7...v4.0.8) (2026-11-29)
 
 ### Bug Fixes
