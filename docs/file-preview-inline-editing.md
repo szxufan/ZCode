@@ -57,7 +57,8 @@ Preview Pane 目前是纯只读查看器（读取链路见 `packages/ui/src/Prev
 - 只读预览态维持现有 shiki 渲染，**Monaco 仅在进入编辑态时动态加载**：编辑是用户显式进入的临时态，退出即卸载。理由：`packages/ui` 为桌面与 Web 共用源码，默认预览态高频出现，不应让所有平台为编辑能力付出 Monaco 的加载成本。
 - Web / 手机构建会与桌面共用同一份 `packages/ui` 源码，动态 `import()` 会让 Web 产物中**存在但不加载**该 chunk。一期接受这一产物成本；若后续要求产物中也不出现，再由 `packages/web` 构建期 alias 到 stub（不属本期必需）。文档与验收按"不加载"表述，不再声称"bundle 不包含"。
 - Monaco 只注册需要的少量 language definitions，**不导入 `monaco-editor` 的 `index.js`**（0.57 起该入口内置 LSP client，与本 spec 的"无 LSP"边界冲突）；使用 `editor/editor.api` + 语言 `register` 子路径，worker 通过 Vite 的 `?worker` 入口打包为独立 chunk。`packages/ui/vite/pdfJsCMapsPlugin.ts` 只是资产产出的先例，不是 worker 先例。
-- 主题：读取页面实际生效的 `background` / `foreground` 与 `--font-mono` 生成浅色与深色两套 Monaco theme，其余色值沿用 DESIGN 的中性色；不新增编辑器设置项，也不尝试把 shiki 主题名映射为 Monaco 主题。
+- 主题：底色与文字色**不读 CSS**，由 `monacoThemeColors.ts` 纯函数按深/浅两套固定色板生成（深色 `#1e1e1e` 底 / `#e5e5e5` 字，浅色 `#ffffff` 底 / `#1a1a1a` 字），行号、选区等其余色值沿用 DESIGN 的中性色；`--font-mono` 仍从 `documentElement` 的自定义属性读取（返回字面字体栈，可用）。不新增编辑器设置项，也不尝试把 shiki 主题名映射为 Monaco 主题。
+  - 不读 CSS 的原因（bugfix 依据）：应用按 vibrancy 设计把 `html` / `body` / `#root` 恒置 `background: transparent`，且没有全局 body 文字色（文字色由组件级 `text-foreground` 等工具类提供）。早期"读取页面实际生效的 background / foreground"的设计从 `getComputedStyle(document.body)` 只能拿到 `rgba(0, 0, 0, 0)` 与 UA 默认值 `rgb(0, 0, 0)`——底色退回 fallback 尚可，文字色却解析成功，深色主题下恰好生成"黑字黑底"（浅色主题白底黑字碰巧正常，因此合入时未暴露）。
 - 两套渲染并存、高亮风格可能不一致，一期接受（编辑态是显式动作，非默认体验）。
 - Monaco 的 `readOnly` 选项用于编辑会话内部状态：保存进行中、冲突待决策时临时锁定输入；不用于表达"该文件不可编辑"（那由入口判定承担，不可编辑文件根本不加载 Monaco）。
 - dirty 状态在预览头部明确标识；`Ctrl/Cmd+S` 保存；无 dirty 时快捷键无操作。

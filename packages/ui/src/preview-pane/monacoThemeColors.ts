@@ -1,32 +1,26 @@
 /**
- * Monaco 主题色值转换：纯函数，不依赖 monaco 运行时。
+ * Monaco 主题色板：纯函数，不依赖 monaco 运行时。
  * 独立成文件的目的是让单测可以直接导入，而不必静态加载 monacoEditorRuntime
  * （它静态 import monaco 与 ?worker，只能留在编辑态动态加载路径上）。
  */
 
-const RGB_COLOR_PATTERN =
-  /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*(0|1|0?\.\d+)\s*)?\)$/i;
-const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-
 /**
- * Monaco defineTheme 只接受 hex 色值（3/4/6/8 位），而 getComputedStyle 永远返回
- * rgb()/rgba() 格式；直接传入会在编辑器应用主题时抛
- * "Illegal value for token color: rgb(...)"，编辑区因此静默空白
- * （bugfix 依据：file:// 探针用 0.57.0 构建产物复现，见 docs/file-preview-inline-editing.md）。
- * 全透明（alpha 0）与解析失败都退回 fallback——透明没有可继承的色值，
- * 转成不透明黑会把编辑器底色错误地染黑。保证主题注册永不携带非法色值。
+ * bugfix 依据：早期实现从 getComputedStyle(document.body) 推导编辑器底色与文字色，
+ * 但应用按 vibrancy 设计把 html/body/#root 恒置 `background: transparent`（styles.css），
+ * body 也没有全局文字色（各组件自行用 text-foreground 等工具类上色），计算值只能是
+ * rgba(0, 0, 0, 0) 与 UA 默认 rgb(0, 0, 0)：底色退回 fallback 尚可，文字色却解析成功，
+ * 深色主题下恰好生成"黑字黑底"（浅色主题白底黑字碰巧正常，合入时未暴露）。
+ * 因此底色/文字色不再读 CSS，直接绑定主题布尔值；行号、选区等沿用 DESIGN 中性色。
+ * 见 docs/file-preview-inline-editing.md「编辑态与渲染策略」。
  */
-export function toMonacoHexColor(cssColor: string | undefined, fallback: string): string {
-  if (!cssColor) return fallback;
-  const value = cssColor.trim();
-  const rgbMatch = value.match(RGB_COLOR_PATTERN);
-  if (rgbMatch) {
-    if (rgbMatch[4] === "0") return fallback;
-    const [red, green, blue] = [rgbMatch[1], rgbMatch[2], rgbMatch[3]].map((component) =>
-      Math.min(Number(component), 255).toString(16).padStart(2, "0"),
-    );
-    return `#${red}${green}${blue}`;
-  }
-  if (HEX_COLOR_PATTERN.test(value)) return value.toLowerCase();
-  return fallback;
+export function buildMonacoThemeColors(dark: boolean): Record<string, string> {
+  return {
+    "editor.background": dark ? "#1e1e1e" : "#ffffff",
+    "editor.foreground": dark ? "#e5e5e5" : "#1a1a1a",
+    "editorLineNumber.foreground": dark ? "#6b7280" : "#9ca3af",
+    "editorLineNumber.activeForeground": dark ? "#d1d5db" : "#374151",
+    "editor.selectionBackground": dark ? "#264f78" : "#add6ff",
+    "editorWidget.border": dark ? "#333333" : "#e5e7eb",
+    "editorCursor.foreground": dark ? "#e5e5e5" : "#1a1a1a",
+  };
 }

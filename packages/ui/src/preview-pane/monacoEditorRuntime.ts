@@ -4,7 +4,7 @@
  */
 import * as monaco from "monaco-editor/editor/editor.api";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
-import { toMonacoHexColor } from "./monacoThemeColors.js";
+import { buildMonacoThemeColors } from "./monacoThemeColors.js";
 import "monaco-editor/languages/definitions/cpp/register";
 import "monaco-editor/languages/definitions/csharp/register";
 import "monaco-editor/languages/definitions/css/register";
@@ -45,26 +45,14 @@ function readCssValue(property: string, fallback: string): string {
 }
 
 function applyTheme(dark: boolean): void {
-  const bodyStyle = typeof document === "undefined" ? null : getComputedStyle(document.body);
-  // body 背景透明（rgba(0, 0, 0, 0)）时没有可继承的底色，沿用与 base 主题一致的默认值。
-  const fallbackBackground = dark ? "#1e1e1e" : "#ffffff";
-  const backgroundFromStyle =
-    bodyStyle?.backgroundColor && bodyStyle.backgroundColor !== "rgba(0, 0, 0, 0)"
-      ? toMonacoHexColor(bodyStyle.backgroundColor, fallbackBackground)
-      : fallbackBackground;
+  // 底色/文字色不能从 body 计算样式推导：body 按 vibrancy 设计恒为透明且无全局文字色，
+  // 深色主题下文字色会解析成 UA 默认的 rgb(0, 0, 0)，生成"黑字黑底"。
+  // 色板统一由 monacoThemeColors.buildMonacoThemeColors 提供（bugfix 依据见其注释）。
   monaco.editor.defineTheme(THEME_NAME, {
     base: dark ? "vs-dark" : "vs",
     inherit: true,
     rules: [],
-    colors: {
-      "editor.background": backgroundFromStyle,
-      "editor.foreground": toMonacoHexColor(bodyStyle?.color, dark ? "#e5e5e5" : "#1a1a1a"),
-      "editorLineNumber.foreground": dark ? "#6b7280" : "#9ca3af",
-      "editorLineNumber.activeForeground": dark ? "#d1d5db" : "#374151",
-      "editor.selectionBackground": dark ? "#264f78" : "#add6ff",
-      "editorWidget.border": dark ? "#333333" : "#e5e7eb",
-      "editorCursor.foreground": dark ? "#e5e5e5" : "#1a1a1a",
-    },
+    colors: buildMonacoThemeColors(dark),
   });
 }
 
