@@ -35,6 +35,7 @@ import {
 } from "@zcode/contracts";
 import { levenshteinDistance } from "../levenshtein.js";
 import { resolveWorkspacePath } from "../path-policy.js";
+import { resolveContextBudgetProfile } from "../../compact/policy.js";
 import {
   findLatestReadFileState,
   normalizeReadFileStateMtimeMs,
@@ -70,7 +71,7 @@ const READ_PROVIDER_DESCRIPTION = [
   "Reads a file from the local filesystem.",
   "",
   "- `file_path` must be an absolute path.",
-  `- Reads up to ${READ_DEFAULT_MAX_LINES} lines by default.`,
+  `- Reads up to ${READ_DEFAULT_MAX_LINES} lines by default (fewer when the model has a small context window).`,
   "- When you already know which part of the file you need, only read that part. This can be important for larger files.",
   "- Results are returned using cat -n format, with line numbers starting at 1",
   "- Reads images (PNG, JPG, …) and presents them visually.",
@@ -162,7 +163,11 @@ export const readHandler: ToolHandler = async (input, context) => {
   // hook 改写后的输入不再经过 validateInput，这里用同一个预检再拒绝一次。
   const invalid = validateReadInput(parsed);
   if (!invalid.result) return invalid;
-  const { file_path, offset, limit, pages } = parsed;
+  const { file_path, offset, limit: requestedLimit, pages } = parsed;
+  // 小窗口下把默认读取范围压到预算内；用户显式 limit 始终优先。
+  const slimDefaultLimit =
+    requestedLimit === undefined ? resolveSlimReadDefaultLimit(context.model) : undefined;
+  const limit = requestedLimit ?? slimDefaultLimit;
   const fileSystemPort = context.fileSystemPort;
 
   if (!fileSystemPort) {
@@ -218,6 +223,7 @@ export const readHandler: ToolHandler = async (input, context) => {
     let rangeReadRevision: FileSystemStatResult["revision"] | undefined;
     const output = await readTextFileForModel({
       abortSignal: context.abortSignal,
+      ...(slimDefaultLimit === undefined ? {} : { allowPartialFallback: true }),
       filePath,
       fileSystemPort,
       limit,
@@ -268,6 +274,21 @@ export const readHandler: ToolHandler = async (input, context) => {
     throw error;
   }
 };
+
+/**
+ * 小窗口模型默认读取范围：按工具结果预算反推行数，避免整文件读入后再被截断。
+ * standard / 未知窗口返回 undefined，保持原有整文件读取与 token cap 行为。
+ */
+export function resolveSlimReadDefaultLimit(
+  model: ToolExecutionContext["model"],
+): number | undefined {
+  if (!model) return undefined;
+  const profile = resolveContextBudgetProfile({
+    contextWindow: model.properties.contextWindow,
+    maxOutputTokens: model.optionSpecs.maxOutputTokens.max,
+  });
+  return profile.mode === "slim" ? profile.readDefaultMaxLines : undefined;
+}
 
 /**
  * 路径与页码预检在 Hook 和权限之前完成，规则见 01-read.md。

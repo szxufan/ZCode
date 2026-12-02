@@ -22,6 +22,7 @@ export {
   DEFAULT_AUTOCOMPACT_OUTPUT_RESERVE_TOKENS,
   DEFAULT_COMPACT_CONTEXT_WINDOW,
   MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES,
+  getAutoCompactBufferTokens,
   getAutoCompactOutputReserveTokens,
   getAutoCompactThreshold,
   getEffectiveContextWindowSize,

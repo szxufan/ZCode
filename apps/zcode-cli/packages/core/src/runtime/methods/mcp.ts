@@ -25,7 +25,10 @@ import {
 import { selectMcpTools, ZCODE_CUA_CANONICAL_MODEL_PREFIX } from "../../mcp/index.js";
 import { isMcpToolName, MCP_TOOL_NAME_PREFIX, toModelVisibleMcpNamePart } from "../../mcp/name.js";
 import type { McpServerWaitPort, ToolEntry } from "../../tool/types.js";
-import { resolveToolSearchMode } from "../../tool/search/exposure.js";
+import {
+  resolveEffectiveToolSearchMode,
+  resolveToolSearchMode,
+} from "../../tool/search/exposure.js";
 import { collectToolSearchHistory } from "../../tool/search/history.js";
 import { sanitizeMcpDiagnostic } from "../../tool/search/mcp-diagnostics.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
@@ -238,7 +241,13 @@ export function describeUnavailableMcpTool(
 export function isMcpServerWaitOffered(runtime: AgentRuntimeInternal, model?: Model): boolean {
   // 工具名单（allowlist）可能没有注册它；没有注册时报错后缀也不能让模型去调用它。
   if (!runtime.registry.has(WAIT_FOR_MCP_SERVERS_TOOL_NAME)) return false;
-  if (model && resolveToolSearchMode(model, runtime.config.toolSearch?.mode) !== "off")
+  if (
+    model &&
+    resolveToolSearchMode(
+      model,
+      resolveEffectiveToolSearchMode(model, runtime.config.toolSearch?.mode),
+    ) !== "off"
+  )
     return false;
   return runtime.mcpServerWaitDeclared || (runtime.mcpServerStatusFacts?.pending.length ?? 0) > 0;
 }

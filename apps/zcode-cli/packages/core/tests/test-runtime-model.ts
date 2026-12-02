@@ -54,7 +54,8 @@ export function createTestRuntimeModel(input: {
     properties:
       input.properties ??
       ({
-        contextWindow: input.contextWindow ?? 200_000,
+        // 与内置 catalog 的兜底一致：未声明的模型按 1M 处理，避免测试模型默认落到 slim 档。
+        contextWindow: input.contextWindow ?? 1_000_000,
         ...createTestModelFormatProperties(input.inputFormat),
         supportsToolCall: true,
         supportsJsonSchemaOutput: true,

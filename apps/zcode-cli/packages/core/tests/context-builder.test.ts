@@ -312,6 +312,38 @@ describe("ContextBuilder meta user context", () => {
     expect(JSON.stringify(result.metaUserAttachments)).not.toContain("# ZCode Desktop 上下文");
   });
 
+  it("drops only optional fixed sections in slim prompt mode", () => {
+    const baseConfig = {
+      workingDirectory: "/workspace",
+      presentationSurface: "zcode_desktop" as const,
+      envInfo: {
+        cwd: "/workspace",
+        platform: "darwin" as const,
+        shell: "zsh",
+        osVersion: "Darwin 25.4.0",
+        nodeVersion: "v24.14.0",
+      },
+    };
+    const standard = createContextBuilder(baseConfig).build();
+    const slim = createContextBuilder({
+      ...baseConfig,
+      contextBudget: {
+        dropDesktopContext: true,
+        dropFinishingWork: true,
+        dropMemoryNotes: true,
+      },
+    }).build();
+
+    expect(standard.sections.some((section) => section.source === "desktop_context")).toBe(true);
+    expect(slim.sections.some((section) => section.source === "desktop_context")).toBe(false);
+    expect(slim.sections.some((section) => section.source === "finishing_work")).toBe(false);
+    expect(slim.sections.some((section) => section.source === "memory_notes")).toBe(false);
+    // 身份、行为规范、上下文管理和安全声明不能被精简模式裁掉。
+    expect(slim.sections.some((section) => section.source === "identity")).toBe(true);
+    expect(slim.sections.some((section) => section.source === "dynamic_behavior")).toBe(true);
+    expect(slim.sections.some((section) => section.source === "context_management")).toBe(true);
+  });
+
   it("does not inject the Desktop context for the default terminal surface", () => {
     const result = createContextBuilder({
       workingDirectory: "/workspace",

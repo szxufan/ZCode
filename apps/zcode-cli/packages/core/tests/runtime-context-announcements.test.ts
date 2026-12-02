@@ -70,7 +70,8 @@ function createRuntime(
   { mcs = true, fold = false }: { mcs?: boolean; fold?: boolean } = {},
 ) {
   const modelFactory = createTestModelFactory({
-    properties: { supportsMidConversationSystem: mcs },
+    // 这些用例锁定公告顺序，不测试小窗口精简；用标准窗口避免自动 ToolSearch 公告插入断言序列。
+    properties: { contextWindow: 1_000_000, supportsMidConversationSystem: mcs },
     generateText: async (request) => {
       requests.push(request);
       return respond(request);
@@ -2688,4 +2689,32 @@ describe("runtime context announcements", () => {
     await runtime.executeTurn("retry");
     expect(contextEntries(runtime).map((entry) => entry.metadata?.source)).toEqual([...sources]);
   });
+});
+
+it("omits the desktop block when slim mode suppresses it", () => {
+  const desktop = {
+    additionalWorkingDirectories: [],
+    cwd: "/workspace",
+    desktopContext: true,
+    isGitRepository: true,
+    osVersion: "Linux 6.6.0",
+    platform: "linux",
+    shell: "bash",
+    visualizationDirectory: "/data/visualizations",
+  } satisfies EnvironmentSnapshot;
+
+  const full = buildEnvironmentAnnouncement(desktop, undefined, false, {
+    includeDesktopContext: false,
+  });
+  expect(full?.content).toContain(" - 主工作目录: /workspace");
+  expect(full?.content).not.toContain("# ZCode Desktop 上下文");
+
+  // 增量公告同样不补"不再适用"；快照由调用方记成 desktopContext=false，切回大窗口时才能重新补回。
+  const delta = buildEnvironmentAnnouncement(
+    { ...desktop, cwd: "/workspace/sub" },
+    desktop,
+    true,
+    { includeDesktopContext: false },
+  );
+  expect(delta?.content).toBe("# 环境更新\n - 主工作目录: /workspace/sub（原为 /workspace）");
 });

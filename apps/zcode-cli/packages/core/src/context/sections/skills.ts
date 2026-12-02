@@ -4,8 +4,9 @@
 
 import { AGENT_SKILLS_INTRO, agentSkillAliasSuffix, agentSkillFileSuffix } from "@zcode/shared";
 import type { SkillMetadata } from "@zcode/contracts";
+import { DEFAULT_SKILL_METADATA_BUDGET } from "../../compact/policy.js";
 
-export const DEFAULT_SKILL_METADATA_BUDGET = 20_000;
+export { DEFAULT_SKILL_METADATA_BUDGET };
 const MAX_DESCRIPTION_CHARS = 250;
 
 /** 列表公告正文：完整格式超过预算时，本次所有行降级为名称加路径。增量公告用同一规则。 */

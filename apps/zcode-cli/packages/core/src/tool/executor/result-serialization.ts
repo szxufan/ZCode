@@ -2,12 +2,14 @@ import {
   CoreErrorType,
   createCoreError,
   traceContextToLogContext,
+  type Model,
   type ModelMessageContent,
   type ModelMessageContentBlock,
   type ToolResultBudget,
   type TraceContext,
 } from "@zcode/contracts";
 import { OFFICIAL_CUA_FRAME_MODEL_CONTENT_PROTECTION } from "@zcode/zcode-cua/frame-contract";
+import { applyContextBudgetToToolResultBudget } from "../../compact/policy.js";
 import type { ToolEntry, ToolResultSerialization } from "../types.js";
 import { formatGenericPersistedOutputContent } from "../result-persistence-format.js";
 import {
@@ -35,6 +37,29 @@ export const OFFICIAL_CUA_INVALID_RASTER_RECOVERY_TEXT =
   "This CUA raster is invalid and cannot be used in this request. " +
   "Do not send a coordinate target; capture a new raster first.";
 
+/**
+ * 小窗口下按压缩阈值收紧模型可见的工具结果。CUA 原子帧与已经自行 bounded 的结果
+ * （例如 Bash 失败输出）不能在这里二次截断，否则会破坏帧完整性或丢掉已保留的头尾。
+ */
+function resolveEffectiveResultBudget(
+  budget: ToolResultBudget,
+  entry: ToolEntry,
+  output: unknown,
+  model: Model | undefined,
+): ToolResultBudget {
+  if (
+    model === undefined ||
+    entry.modelContentProtection === OFFICIAL_CUA_FRAME_MODEL_CONTENT_PROTECTION ||
+    entry.isModelContentBounded?.(output) === true
+  ) {
+    return budget;
+  }
+  return applyContextBudgetToToolResultBudget(budget, {
+    contextWindow: model.properties.contextWindow,
+    maxOutputTokens: model.optionSpecs.maxOutputTokens.max,
+  });
+}
+
 export async function serializeOutput(
   deps: ToolExecutorDeps,
   output: unknown,
@@ -42,8 +67,14 @@ export async function serializeOutput(
   traceContext: TraceContext,
   toolCallId: string,
   signal: AbortSignal,
+  model?: Model,
 ): Promise<ToolResultSerialization> {
-  const effectiveBudget: ToolResultBudget = entry.resultBudget ?? DEFAULT_RESULT_BUDGET;
+  const effectiveBudget: ToolResultBudget = resolveEffectiveResultBudget(
+    entry.resultBudget ?? DEFAULT_RESULT_BUDGET,
+    entry,
+    output,
+    model,
+  );
   const modelContent = stringifyOutputForModel(output, entry);
   const content = stringifyModelContentForSerialization(modelContent);
   if (isEmptyModelContent(modelContent)) {

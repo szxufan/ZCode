@@ -1,4 +1,7 @@
-import { resolveToolSearchMode } from "../../tool/search/exposure.js";
+import {
+  resolveEffectiveToolSearchMode,
+  resolveToolSearchMode,
+} from "../../tool/search/exposure.js";
 import { WAIT_FOR_MCP_SERVERS_TOOL_NAME } from "@zcode/contracts";
 import { isMcpServerWaitOffered } from "./mcp.js";
 import type {
@@ -148,7 +151,10 @@ export function getTools(this: AgentRuntimeInternal, model?: Model): ModelToolCo
       (tool) =>
         (tool.name !== "ToolSearch" && tool.name !== "DeferredToolCall") ||
         !model ||
-        resolveToolSearchMode(model, this.config.toolSearch?.mode) !== "off",
+        resolveToolSearchMode(
+          model,
+          resolveEffectiveToolSearchMode(model, this.config.toolSearch?.mode),
+        ) !== "off",
     )
     .filter((tool) => tool.name !== "WebSearch" || shouldExposeWebSearch.call(this, model))
     .filter(

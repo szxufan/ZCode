@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   estimateMessageTokens,
+  getAutoCompactBufferTokens,
   getAutoCompactOutputReserveTokens,
   getAutoCompactThreshold,
   getEffectiveContextWindowSize,
@@ -106,6 +107,42 @@ describe("auto compact policy", () => {
 
     expect(getEffectiveContextWindowSize(config)).toBe(179_000);
     expect(getAutoCompactThreshold(config)).toBe(166_000);
+  });
+
+  it("keeps a positive threshold on 32K windows", () => {
+    const config = {
+      contextWindow: 32_000,
+      maxOutputTokens: 16_000,
+    };
+
+    // 修复前 32K - 21K reserve - 13K buffer 会得到 0，导致每个 model step 都触发压缩。
+    expect(getAutoCompactOutputReserveTokens(config)).toBe(11_200);
+    expect(getAutoCompactBufferTokens(config)).toBe(3_200);
+    expect(getEffectiveContextWindowSize(config)).toBe(20_800);
+    expect(getAutoCompactThreshold(config)).toBe(17_600);
+    expect(
+      shouldAutoCompact({
+        config,
+        messages: ENOUGH_MESSAGES,
+        tokenOverride: { source: "provider_usage", tokenCount: 10_000 },
+      }),
+    ).toMatchObject({
+      shouldCompact: false,
+      threshold: 17_600,
+      reason: "below_threshold",
+    });
+  });
+
+  it("scales the buffer on 64K windows without changing the reserve", () => {
+    const config = {
+      contextWindow: 64_000,
+      maxOutputTokens: 32_000,
+    };
+
+    expect(getAutoCompactOutputReserveTokens(config)).toBe(21_000);
+    expect(getAutoCompactBufferTokens(config)).toBe(6_400);
+    expect(getEffectiveContextWindowSize(config)).toBe(43_000);
+    expect(getAutoCompactThreshold(config)).toBe(36_600);
   });
 
   it("OTB06 兼容 legacy 输入也使用 21k reserve 和 94k threshold", () => {

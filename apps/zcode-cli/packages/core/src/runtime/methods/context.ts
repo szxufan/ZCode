@@ -33,6 +33,7 @@ import {
 } from "../../tool/read-file-state.js";
 import type { ReadFileStateEntry } from "../../tool/types.js";
 import type { ResolvedUserInstructions } from "../../context/types.js";
+import { resolveContextBudgetProfile } from "../../compact/policy.js";
 import { resolveEnabledProjectMemoryRoot } from "../helpers/project-memory.js";
 import { shouldUseMidConversationSystem } from "../helpers/runtime-provider-request-messages.js";
 import { buildContextHistoryEntries } from "./context-history-entries.js";
@@ -152,6 +153,15 @@ export function createContextBuilderFromSnapshot(
     this.config.envInfo = envInfo;
   }
   const totalTokensReminder = this.config.totalTokensReminder?.enabled === true;
+  // 小窗口提示词裁剪只影响固定段落；模型缺失时按 standard，保持原有字节。
+  const contextBudget =
+    options.model === undefined
+      ? undefined
+      : resolveContextBudgetProfile({
+          contextWindow: options.model.properties.contextWindow,
+          maxOutputTokens: options.model.optionSpecs.maxOutputTokens.max,
+          configuredSkillMetadataBudget: this.config.skillMetadataBudget,
+        });
   if (this.config.subagentContext) {
     return createSubagentContextBuilder({
       agentPrompt: this.config.subagentContext.agentPrompt,
@@ -186,6 +196,7 @@ export function createContextBuilderFromSnapshot(
     workflowActor: this.config.workflowActor,
     outputStyle: this.config.outputStyle,
     compact: this.config.compact,
+    ...(contextBudget?.mode === "slim" ? { contextBudget: contextBudget.promptTrim } : {}),
     guidanceToolNames: this.getTools(options.model).map((tool) => tool.name),
     totalTokensReminder,
   };

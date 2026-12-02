@@ -1,5 +1,6 @@
 import { join, resolve } from "node:path";
-import { traceContextToLogContext, type TraceContext } from "@zcode/contracts";
+import { traceContextToLogContext, type Model, type TraceContext } from "@zcode/contracts";
+import { resolveContextBudgetProfile } from "../../compact/policy.js";
 import type { ReadFileStateEntry, ReadFileStateMap } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import {
@@ -104,12 +105,21 @@ export function restorePostCompactFiles(
   runtime: AgentRuntimeInternal,
   input: {
     abortSignal?: AbortSignal;
+    model?: Model;
     preservedEntries: readonly RuntimeMessageEntry[];
     traceContext: TraceContext;
   },
 ): Promise<PostCompactFileRestore> {
   const instructions = runtime.contextSourceSnapshot?.userInstructions;
+  const budgetProfile =
+    input.model === undefined
+      ? undefined
+      : resolveContextBudgetProfile({
+          contextWindow: input.model.properties.contextWindow,
+          maxOutputTokens: input.model.optionSpecs.maxOutputTokens.max,
+        });
   return buildPostCompactFileRestore({
+    ...(budgetProfile?.mode === "slim" ? budgetProfile.postCompactFileRestore : {}),
     excludedPaths: [
       resolveApprovedPlanFilePath({
         sessionId: runtime.sessionId,

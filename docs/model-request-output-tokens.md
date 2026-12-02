@@ -59,26 +59,35 @@ client/configs -> 套餐/页面/实际闲时工具创建（不参与预算或聊
 
 ## Auto Compact 输入窗口
 
-输出 reserve 至少 21K，大窗口按窗口的 8% 预留，且不超过模型输出上限；不再应用 legacy 的 95% threshold：
+输出 reserve 至少 21K，大窗口按窗口的 8% 预留，且不超过模型输出上限；小窗口另有 35% 窗口上限，
+避免 reserve 吃掉全部输入空间。buffer 在 128K 以下按窗口 10% 缩放。不再应用 legacy 的 95% threshold：
 
 ```ts
+const baseReserve = Math.max(21_000, Math.floor(contextWindow * 0.08));
 const outputReserve = Math.min(
   effectiveMaxOutputTokens,
-  Math.max(21_000, Math.floor(contextWindow * 0.08)),
+  baseReserve,
+  Math.floor(contextWindow * 0.35),
 );
+const bufferTokens =
+  contextWindow < 128_000
+    ? Math.min(13_000, Math.max(2_000, Math.floor(contextWindow * 0.1)))
+    : 13_000;
 const inputWindow = Math.max(0, contextWindow - outputReserve);
-const compactThreshold = Math.max(0, inputWindow - 13_000);
+const compactThreshold = Math.max(0, inputWindow - bufferTokens);
 ```
 
-| context / effective output | reserve（= summary max_tokens） | compact threshold |
-| -------------------------- | ------------------------------: | ----------------: |
-| 128K / 64K                 |                             21K |               94K |
-| 200K / 128K                |                             21K |              166K |
-| 500K / 128K                |                             40K |              447K |
-| 1M / 128K                  |                             80K |              907K |
+| context / effective output | reserve（= summary max_tokens） | buffer | compact threshold |
+| -------------------------- | ------------------------------: | -----: | ----------------: |
+| 32K / 16K                  |                           11.2K |   3.2K |             17.6K |
+| 64K / 32K                  |                             21K |   6.4K |             36.6K |
+| 128K / 64K                 |                             21K |    13K |               94K |
+| 200K / 128K                |                             21K |    13K |              166K |
+| 500K / 128K                |                             40K |    13K |              447K |
+| 1M / 128K                  |                             80K |    13K |              907K |
 
-窗口不超过 262,500 时，8% 不超过 21K，阈值与旧算法相同。小于 21K 的输出上限原样保留。
-输入 `legacy` 或旧 percent override 也不改变该算法。
+128K 及以上与旧算法数值一致。小于 21K 的输出上限原样保留；小于 128K 的窗口通过 35% reserve
+上限和缩放 buffer 保证阈值不退化到 0。输入 `legacy` 或旧 percent override 也不改变该算法。
 Auto Compact 的 token 来源、13K buffer、失败熔断和时间线语义不变。
 
 原因：reserve 曾固定为 21K，摘要输出固定封顶 20K。1M 窗口模型在约 96 万输入时才触发压缩，

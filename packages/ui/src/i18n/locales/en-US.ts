@@ -3840,7 +3840,7 @@ const enUS: Record<string, string> = {
   "settings.integratedTerminalShell.auto": "Auto",
   "settings.toolSearch": "Tool search",
   "settings.toolSearchDescription":
-    "Auto selects native or local search for the model. Local loads tools on demand. Off sends the full tool catalog. Applies to new sessions and sessions restored after an app restart; active sessions keep their settings.",
+    "Auto selects native or local search for the model. Local loads tools on demand. Off sends the full tool catalog. Models with a context window below 250K use local search automatically even when this is off. Applies to new sessions and sessions restored after an app restart; active sessions keep their settings.",
   "settings.toolSearchExperimentalNotice":
     "Experimental feature. Using native mode with a model provider that does not fully support native ToolSearch may invalidate prompt caching and increase token usage.",
   "settings.toolSearch.auto": "Auto",
@@ -6607,6 +6607,9 @@ const enUS: Record<string, string> = {
   "chat.reasoning.durationSeconds": "{seconds} seconds",
   "chat.contextUsage": "Context usage {used} of {total}",
   "chat.contextUsage.title": "Context windows",
+  "chat.contextUsage.slimMode": "Slim context",
+  "chat.contextUsage.slimModeDescription":
+    "This model's context window is below 250K, so ZCode trims fixed context and tool output automatically.",
   "chat.contextUsageDescription":
     "Prompt text, tool calls, and responses all share this context window.",
   "chat.contextUsage.cacheHitRate": "Average cache hit rate",

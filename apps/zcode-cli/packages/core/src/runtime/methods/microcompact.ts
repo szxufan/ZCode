@@ -15,6 +15,7 @@ import type {
 import { maybeLocalMicrocompactRuntimeEntries, throwIfTurnAborted } from "../helpers/index.js";
 import { shouldUseMidConversationSystem } from "../helpers/runtime-provider-request-messages.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { resolveContextBudgetProfile } from "../../compact/policy.js";
 import { resolveAutoCompactPolicyConfig } from "./model-token-limits.js";
 import type { TurnRequestState } from "./turn-loop-state.js";
 import { preserveCanonicalContextPrefix } from "./turn-output-token-continuation.js";
@@ -35,7 +36,7 @@ export async function microcompactIfNeeded(
   throwIfTurnAborted(abortSignal);
 
   const autoConfig = resolveAutoCompactPolicyConfig(this, context.model);
-  const microcompactConfig = resolveLocalMicrocompactConfig(autoConfig);
+  const microcompactConfig = resolveLocalMicrocompactConfig(autoConfig, context.model);
   const useMidConversationSystem = shouldUseMidConversationSystem(this.config, context.model);
   const result = maybeLocalMicrocompactRuntimeEntries({
     config: microcompactConfig,
@@ -92,11 +93,22 @@ export async function microcompactIfNeeded(
 
 function resolveLocalMicrocompactConfig(
   config: AutoCompactPolicyConfig,
+  model: Model,
 ): LocalMicrocompactPolicyConfig {
   const fullCompactThreshold = getAutoCompactThreshold(config);
+  const tier = resolveContextBudgetProfile({
+    contextWindow: model.properties.contextWindow,
+    maxOutputTokens: model.optionSpecs.maxOutputTokens.max,
+  }).microcompact;
+  const configuredEnabled = config.microcompact?.enabled;
   return {
     ...config.microcompact,
-    enabled: config.microcompact?.enabled === true,
+    // 显式 false 仍然关闭；未配置时由 slim/balanced/aggressive 档位默认开启。
+    enabled: configuredEnabled ?? (tier?.enabled === true),
+    ...(config.microcompact?.keepRecentToolResults === undefined &&
+    tier?.keepRecentToolResults !== undefined
+      ? { keepRecentToolResults: tier.keepRecentToolResults }
+      : {}),
     thresholdTokens:
       config.microcompact?.thresholdTokens ??
       buildDefaultMicrocompactThreshold(fullCompactThreshold),

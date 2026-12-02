@@ -1,4 +1,5 @@
 import { buildContextMetaUserBody } from "../../context/builder.js";
+import { resolveContextBudgetProfile } from "../../compact/policy.js";
 import { formatLocalIsoDate, type TraceContext } from "@zcode/contracts";
 import { buildCurrentDateSection } from "../../context/sections/current-date.js";
 import {
@@ -188,9 +189,22 @@ export function buildRuntimeContextAnnouncements(
   const hasFullBlock = entries.some((entry) => environmentOf(entry)?.full);
   // 环境公告带 Desktop 段与会话的 Gen UI 输出目录（withDesktopContext，纯计算，不建目录）：
   // 正式请求与 context 组成预演走同一份规则，预演出的环境公告与真实首个请求一致。
-  const environment = input.environment && withDesktopContext(runtime, input.environment);
+  const budgetProfile = resolveContextBudgetProfile({
+    contextWindow: input.model.properties.contextWindow,
+    maxOutputTokens: input.model.optionSpecs.maxOutputTokens.max,
+  });
+  const includeDesktopContext = !budgetProfile.promptTrim.dropDesktopContext;
+  const environmentWithDesktop =
+    input.environment && withDesktopContext(runtime, input.environment);
+  // 精简模式下让公告快照也记成“不在 Desktop”，否则之后切回大窗口时前值仍为 true，Desktop 段永远不会补回。
+  const environment =
+    environmentWithDesktop && !includeDesktopContext
+      ? { ...environmentWithDesktop, desktopContext: false }
+      : environmentWithDesktop;
   const announcement = environment
-    ? buildEnvironmentAnnouncement(environment, previous, hasFullBlock)
+    ? buildEnvironmentAnnouncement(environment, previous, hasFullBlock, {
+        includeDesktopContext,
+      })
     : null;
   if (announcement) attachments.push(environmentAttachment(announcement));
   const identity = buildModelSection(input.model)!;
@@ -348,12 +362,18 @@ export function collectSkillsListing(
   runtime: AgentRuntimeInternal,
   entries: readonly RuntimeMessageEntry[],
   tools: readonly { name: string }[],
+  model?: Model,
 ): RuntimeAttachmentEntry | undefined {
+  const budgetProfile = resolveContextBudgetProfile({
+    contextWindow: model?.properties.contextWindow,
+    maxOutputTokens: model?.optionSpecs.maxOutputTokens.max,
+    configuredSkillMetadataBudget: runtime.config.skillMetadataBudget,
+  });
   return collectSkillsListingAttachment({
     outcome: currentSkillCatalog(runtime),
     entries,
     tools,
-    metadataBudget: runtime.config.skillMetadataBudget,
+    metadataBudget: budgetProfile.skillsMetadataBudget,
   });
 }
 
@@ -362,8 +382,9 @@ export async function appendRuntimeSkillsAnnouncement(
   state: TurnRequestState,
   tools: readonly { name: string }[],
   traceContext: TraceContext,
+  model?: Model,
 ): Promise<void> {
-  const entry = collectSkillsListing(runtime, state.entries, tools);
+  const entry = collectSkillsListing(runtime, state.entries, tools, model);
   await persistAnnouncements(runtime, state, entry ? [entry] : [], traceContext);
 }
 

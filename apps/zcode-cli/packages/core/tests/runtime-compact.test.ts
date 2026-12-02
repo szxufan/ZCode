@@ -634,6 +634,7 @@ describe("AgentRuntime manual compact", () => {
         eventStore: createTestSessionEventStore(),
         modelFactory: createTestModelFactory(
           withStreamTextFromGenerateText({
+            properties: { contextWindow: 200_000 },
             async generateText(request) {
               const lastContent = providerContentToText(request.messages.at(-1)?.content);
               const isCompact = lastContent.includes("create a detailed summary");
@@ -1117,8 +1118,8 @@ describe("AgentRuntime manual compact", () => {
       {
         eventStore: createTestSessionEventStore(),
         mcpPort,
-        modelFactory: createTestModelFactory(
-          withStreamTextFromGenerateText({
+        modelFactory: createTestModelFactory({
+          ...withStreamTextFromGenerateText({
             async generateText(request) {
               const isCompact = providerContentToText(request.messages.at(-1)?.content).includes(
                 "create a detailed summary",
@@ -1138,8 +1139,9 @@ describe("AgentRuntime manual compact", () => {
                 },
               };
             },
-          }) as never,
-        ),
+          }),
+          properties: { contextWindow: 1_000_000 },
+        } as never),
         sessionStore: store,
       },
     );
@@ -1228,6 +1230,7 @@ describe("AgentRuntime manual compact", () => {
         eventStore,
         modelFactory: createTestModelFactory(
           withStreamTextFromGenerateText({
+            properties: { contextWindow: 1_000_000 },
             async generateText(request) {
               requests.push({
                 messages: request.messages.map((message) => ({
@@ -1585,7 +1588,9 @@ describe("AgentRuntime manual compact", () => {
           },
         ): Promise<string>;
       };
-      for (const prompt of ["first pasted file", "second pasted file"]) {
+      // 修复原因：小窗口 reserve 有了 35% 上限后，240 token 窗口的阈值不再是 0（变为 136）。
+      // 这里用更长的输入保持本用例“只有 reasoning 的历史也能触发压缩”的前置条件。
+      for (const prompt of ["first pasted file ".repeat(20), "second pasted file ".repeat(20)]) {
         runtimeInternals.messageHistory.addUser(prompt, realUserRuntimeMetadata());
         runtimeInternals.messageHistory.addAssistant("", undefined, [
           { type: "reasoning", text: "still thinking" },
@@ -1668,7 +1673,10 @@ describe("AgentRuntime manual compact", () => {
       {
         eventStore: createTestSessionEventStore(),
         modelFactory: createTestModelFactory(
-          withStreamTextFromGenerateText(modelImplementation) as never,
+          withStreamTextFromGenerateText({
+            ...modelImplementation,
+            properties: { contextWindow: 1_000_000 },
+          }) as never,
         ),
         sessionStore: store,
       },
@@ -3205,6 +3213,7 @@ describe("AgentRuntime manual compact", () => {
           eventStore: createTestSessionEventStore(),
           modelFactory: createTestModelFactory(
             withStreamTextFromGenerateText({
+              properties: { contextWindow: 200_000 },
               async generateText(request) {
                 const lastContent = providerContentToText(request.messages.at(-1)?.content);
                 if (lastContent.includes("create a detailed summary")) {
@@ -3326,6 +3335,7 @@ describe("AgentRuntime manual compact", () => {
           logger,
           modelFactory: createTestModelFactory(
             withStreamTextFromGenerateText({
+              properties: { contextWindow: 200_000 },
               async generateText(request) {
                 const lastContent = providerContentToText(request.messages.at(-1)?.content);
                 if (lastContent.includes("create a detailed summary")) {
@@ -3872,6 +3882,7 @@ describe("AgentRuntime manual compact", () => {
         eventStore,
         modelFactory: createTestModelFactory(
           withStreamTextFromGenerateText({
+            properties: { contextWindow: 1_000_000 },
             async generateText(request) {
               requests.push({
                 messages: request.messages.map((message) => ({
@@ -4190,6 +4201,7 @@ describe("AgentRuntime manual compact", () => {
         eventStore,
         modelFactory: createTestModelFactory(
           withStreamTextFromGenerateText({
+            properties: { contextWindow: 1_000_000 },
             async generateText(request) {
               const lastContent = providerContentToText(request.messages.at(-1)?.content);
               const isCompact = lastContent.includes("create a detailed summary");
@@ -4585,6 +4597,7 @@ describe("AgentRuntime manual compact", () => {
         eventStore,
         modelFactory: createTestModelFactory(
           withStreamTextFromGenerateText({
+            properties: { contextWindow: 1_000_000 },
             async generateText(request) {
               const lastContent = providerContentToText(request.messages.at(-1)?.content);
               const isCompact = lastContent.includes("create a detailed summary");
@@ -4967,6 +4980,7 @@ describe("AgentRuntime manual compact", () => {
         eventStore,
         modelFactory: createTestModelFactory(
           withStreamTextFromGenerateText({
+            properties: { contextWindow: 1_000_000 },
             async generateText(request) {
               const lastContent = providerContentToText(request.messages.at(-1)?.content);
               const isCompact = lastContent.includes("create a detailed summary");

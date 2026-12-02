@@ -317,6 +317,7 @@ async function collectInputAttachments(
     state.turnRequestState,
     tools,
     state.turnTraceContext,
+    state.model,
   );
   // 上一代 runtime 退出时中断的后台 Agent：恢复时只记下，随下一轮落盘送达（不为它单独开轮）。
   const previousRuntimeAgentNotice = runtime.pendingPreviousRuntimeAgentNotice;

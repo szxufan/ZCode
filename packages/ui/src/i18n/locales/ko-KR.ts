@@ -3452,7 +3452,7 @@ const koKR: Record<string, string> = {
   "settings.integratedTerminalShell.auto": "자동",
   "settings.toolSearch": "도구 검색",
   "settings.toolSearchDescription":
-    "자동은 모델에 맞게 네이티브 또는 로컬 검색을 선택합니다. 로컬은 필요할 때 도구를 로드합니다. 끄기는 전체 도구 카탈로그를 보냅니다. 새 세션과 앱 재시작 후 복원된 세션에 적용되며, 활성 세션은 현재 설정을 유지합니다.",
+    "자동은 모델에 맞게 네이티브 또는 로컬 검색을 선택합니다. 로컬은 필요할 때 도구를 로드합니다. 끄기는 전체 도구 카탈로그를 보냅니다. 컨텍스트 창이 250K 미만인 모델은 끄기 상태에서도 로컬 검색을 자동으로 사용합니다. 새 세션과 앱 재시작 후 복원된 세션에 적용되며, 활성 세션은 현재 설정을 유지합니다.",
   "settings.toolSearchExperimentalNotice":
     "실험적 기능입니다. 네이티브 ToolSearch를 완전히 지원하지 않는 모델 공급자에서 네이티브 모드를 사용하면 프롬프트 캐시가 무효화되고 토큰 사용량이 늘어날 수 있습니다.",
   "settings.toolSearch.auto": "자동",
@@ -6137,6 +6137,9 @@ const koKR: Record<string, string> = {
   "chat.reasoning.durationSeconds": "{seconds}초",
   "chat.contextUsage": "컨텍스트 사용량 {total} 중 {used}",
   "chat.contextUsage.title": "컨텍스트 창",
+  "chat.contextUsage.slimMode": "컨텍스트 절약",
+  "chat.contextUsage.slimModeDescription":
+    "이 모델의 컨텍스트 창이 250K 미만이므로 고정 컨텍스트와 도구 출력을 자동으로 줄입니다.",
   "chat.contextUsageDescription":
     "프롬프트 텍스트, 도구 호출, 응답이 모두 이 컨텍스트 창을 공유합니다.",
   "chat.contextUsage.cacheHitRate": "평균 캐시 적중률",

@@ -28,16 +28,30 @@ import {
   readFileForCompactRestore,
   readHandler,
   readToolEntry,
+  resolveSlimReadDefaultLimit,
 } from "../src/tool/handlers/read.js";
 import { createReadFileStatePathKey } from "../src/tool/read-file-state.js";
 import { createToolRegistry } from "../src/tool/registry.js";
 import type { ReadFileStateMap, ToolExecutionContext } from "../src/tool/types.js";
+import { createTestRuntimeModel } from "./test-runtime-model.js";
 
 const RUN_READ_STRICT_CONTRACT = process.env.ZCODE_RUN_READ_STRICT_CONTRACT === "1";
 const describeReadStrictContract = RUN_READ_STRICT_CONTRACT ? describe : describe.skip;
 
 const FILE_UNCHANGED_STUB =
   "Wasted call — file unchanged since your last Read. Refer to that earlier tool_result instead.";
+
+it("applies a slim default read limit only to small-window models", () => {
+  const model = (contextWindow: number) =>
+    createTestRuntimeModel({
+      contextWindow,
+      generateText: async () => ({ finishReason: "stop", text: "", usage: {} }),
+    });
+
+  expect(resolveSlimReadDefaultLimit(model(64_000))).toBe(343);
+  expect(resolveSlimReadDefaultLimit(model(1_000_000))).toBeUndefined();
+  expect(resolveSlimReadDefaultLimit(undefined)).toBeUndefined();
+});
 
 let tmpDir: string;
 

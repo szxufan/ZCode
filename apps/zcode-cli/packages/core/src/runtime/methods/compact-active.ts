@@ -522,6 +522,7 @@ async function compactActiveConversationImpl(
           : undefined,
         restorePostCompactFiles(this, {
           abortSignal: options.abortSignal,
+          model: options.model ?? compactModel,
           preservedEntries,
           traceContext: modelTraceContext,
         }),
@@ -569,6 +570,7 @@ async function compactActiveConversationImpl(
         this,
         preservedEntries,
         options.agentListingTools ?? this.getTools(options.model ?? compactModel),
+        options.model ?? compactModel,
       );
       // 保留段非空时，请求前公告放在 summary 之前（去掉保留段已有的来源），Git 按当前目录重读；
       // 保留段为空时由下一次请求的请求前公告追加在末尾，Git 也在那时读取。

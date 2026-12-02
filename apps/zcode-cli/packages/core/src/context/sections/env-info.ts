@@ -114,7 +114,9 @@ export function buildEnvironmentAnnouncement(
   next: EnvironmentSnapshot,
   previous: EnvironmentSnapshot | undefined,
   hasFullBlock: boolean,
+  options: { includeDesktopContext?: boolean } = {},
 ): { content: string; environment: EnvironmentAnnouncement } | null {
+  const includeDesktopContext = options.includeDesktopContext !== false;
   // shell 跟随最新设置，新 runtime（冷恢复）可能读到另一个 shell；与目录一样只追加变化行，不整块重发。
   const full =
     !previous ||
@@ -128,7 +130,9 @@ export function buildEnvironmentAnnouncement(
       previous?.shell === WINDOWS_CMD_SHELL_DISPLAY_NAME &&
       next.shell !== WINDOWS_CMD_SHELL_DISPLAY_NAME;
     return {
-      content: buildEnvInfoContent(next, leftCmd ? previous.shell : undefined),
+      content: buildEnvInfoContent(next, leftCmd ? previous.shell : undefined, {
+        includeDesktopContext,
+      }),
       environment: { full, snapshot: next },
     };
   }
@@ -165,9 +169,14 @@ export function buildEnvironmentAnnouncement(
   }
   const parts = lines.length === 1 ? [] : [lines.join("\n")];
   // Desktop 段按写法比较：换了写法追加整段新写法，离开 Desktop 追加一句不再适用。
-  const previousDesktop = desktopContextText(previous);
-  const nextDesktop = desktopContextText(next);
-  if (previousDesktop !== nextDesktop) parts.push(nextDesktop ?? DESKTOP_CONTEXT_NO_LONGER_APPLIES);
+  // 小窗口精简模式直接从公告里省略该段，也不再补"不再适用"。
+  if (includeDesktopContext) {
+    const previousDesktop = desktopContextText(previous);
+    const nextDesktop = desktopContextText(next);
+    if (previousDesktop !== nextDesktop) {
+      parts.push(nextDesktop ?? DESKTOP_CONTEXT_NO_LONGER_APPLIES);
+    }
+  }
   return parts.length === 0
     ? null
     : { content: parts.join("\n\n"), environment: { full, snapshot: next } };
@@ -224,7 +233,11 @@ export function buildGitSystemContextSection(envInfo: EnvInfo): ContextSection |
   };
 }
 
-function buildEnvInfoContent(info: EnvironmentSnapshot, previousShell?: string): string {
+function buildEnvInfoContent(
+  info: EnvironmentSnapshot,
+  previousShell?: string,
+  options: { includeDesktopContext?: boolean } = {},
+): string {
   const directories = info.additionalWorkingDirectories;
   const lines: string[] = [
     AGENT_ENVIRONMENT_HEADING,
@@ -243,7 +256,7 @@ function buildEnvInfoContent(info: EnvironmentSnapshot, previousShell?: string):
     ` - ${AGENT_ENV_LABELS.osVersion}: ${info.osVersion}`,
     ` - ${AGENT_ENV_UNTRUSTED_NOTE}`,
   ];
-  const desktop = desktopContextText(info);
+  const desktop = options.includeDesktopContext === false ? undefined : desktopContextText(info);
   return desktop ? `${lines.join("\n")}\n\n${desktop}` : lines.join("\n");
 }
 

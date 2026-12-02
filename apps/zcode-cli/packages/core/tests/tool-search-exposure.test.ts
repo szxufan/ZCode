@@ -11,11 +11,30 @@ import { todoReadToolEntry } from "../src/tool/handlers/todo.js";
 import type { RuntimeMessageEntry } from "../src/agent/message-history.js";
 import { collectDiscoveredTools, parseToolSearchHiddenNames } from "../src/tool/search/history.js";
 
-const model = (enabled: boolean): Model => ({
+const model = (enabled: boolean, contextWindow = 1_000_000): Model => ({
   ...createTestRuntimeModel({
+    contextWindow,
     generateText: async () => ({ text: "", finishReason: "stop", usage: {} }),
   }),
   requestCapabilities: { toolSearch: { protocolSupported: true, defaultEnabled: enabled } },
+});
+
+it("auto-enables local tool search for slim context windows", () => {
+  const registry = createToolRegistry();
+  [toolSearchToolEntry, deferredToolCallEntry, todoReadToolEntry, readToolEntry].forEach((entry) =>
+    registry.register(entry),
+  );
+
+  const exposure = buildToolExposure({
+    mode: "off" as const,
+    model: model(false, 64_000),
+    registry,
+    entries: [],
+    tools: registry.toContracts(),
+  });
+
+  expect(exposure.context.mode).toBe("local");
+  expect(exposure.context.enabled).toBe(true);
 });
 
 it("keeps enabled search call/result pairing when every reference in a result becomes unavailable", () => {

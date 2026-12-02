@@ -155,7 +155,11 @@ export class ContextBuilder {
     // Context Management），其余动态事实段照常输出（规格 §1.4）；上游 v4.0.0 新增的
     // Finishing work / memory notes 两段不在覆盖范围内。
     if (!hasCustomSystemPrompt) {
-      if (!isWorkflowActor && this.config.presentationSurface === "zcode_desktop") {
+      if (
+        !isWorkflowActor &&
+        this.config.presentationSurface === "zcode_desktop" &&
+        this.config.contextBudget?.dropDesktopContext !== true
+      ) {
         sections.push(buildDesktopContextSection(Boolean(this.config.genUiOutputDirectory)));
       }
 
@@ -194,7 +198,12 @@ export class ContextBuilder {
       }
       // 工作流子代理有自己的收尾契约，不收主会话的这两段。
       if (!isWorkflowActor) {
-        sections.push(buildFinishingWorkSection(), buildMemoryNotesSection());
+        if (this.config.contextBudget?.dropFinishingWork !== true) {
+          sections.push(buildFinishingWorkSection());
+        }
+        if (this.config.contextBudget?.dropMemoryNotes !== true) {
+          sections.push(buildMemoryNotesSection());
+        }
       }
       // total tokens 用量段是动态事实，不随系统提示词配置档覆盖而省略；
       // 是否输出由 totalTokensReminder 开关决定（上游 v4.0.0 起默认关闭）。

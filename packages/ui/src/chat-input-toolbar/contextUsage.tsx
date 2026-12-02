@@ -12,6 +12,7 @@ import {
   type CodingPlanResetType,
   type ZCodeContextUsageBreakdownItem,
   type ZCodeProvider,
+  resolveContextBudgetMode,
 } from "@zcode/shared";
 import { TID_CHAT_CONTEXT_USAGE_TRIGGER } from "@zcode/shared/test-ids";
 import {
@@ -925,6 +926,9 @@ export function ChatContextUsage({
         }));
   const contextUsedTokens = renderableTaskUsage?.used ?? 0;
   const contextMaxTokens = renderableTaskUsage?.size ?? 1;
+  const contextBudgetMode = renderableTaskUsage
+    ? resolveContextBudgetMode(renderableTaskUsage.size)
+    : "standard";
 
   return (
     <Context
@@ -1006,6 +1010,16 @@ export function ChatContextUsage({
                 <span className="shrink-0 text-ui-base font-medium text-foreground">
                   {intl.formatMessage({ id: "chat.contextUsage.title" })}
                 </span>
+                {contextBudgetMode === "slim" ? (
+                  <span
+                    className="shrink-0 rounded-sm border border-border px-1.5 py-0.5 text-[10px] leading-none text-foreground-subtle"
+                    title={intl.formatMessage({
+                      id: "chat.contextUsage.slimModeDescription",
+                    })}
+                  >
+                    {intl.formatMessage({ id: "chat.contextUsage.slimMode" })}
+                  </span>
+                ) : null}
                 <span className="ml-auto shrink-0 text-right font-mono text-ui-sm text-foreground-subtle">
                   {compactTokenUsageLabel}
                 </span>

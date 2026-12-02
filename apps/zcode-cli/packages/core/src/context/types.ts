@@ -164,6 +164,12 @@ export interface ContextBuilderConfig {
   workflowActor?: WorkflowActorContext;
   outputStyle?: OutputStylePromptConfig;
   compact?: AutoCompactPolicyConfig;
+  /** 小窗口精简模式下的固定段落裁剪；standard 不传，行为保持不变。 */
+  contextBudget?: {
+    dropDesktopContext?: boolean;
+    dropFinishingWork?: boolean;
+    dropMemoryNotes?: boolean;
+  };
   guidanceToolNames?: readonly string[];
   /** runtime 的 token 预算提醒开关；打开时 system 末尾带固定预算行。缺省关闭。 */
   totalTokensReminder?: boolean;

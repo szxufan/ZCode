@@ -8,6 +8,52 @@ import type { ZCodeAccountAccess, ZCodeProviderAccountAccess } from "./zcode-pro
 
 export const ESTIMATED_TOKEN_CHAR_DIVISOR = 3;
 
+/**
+ * 小窗口模型的上下文档位。
+ *
+ * 只由当前模型的 contextWindow 推导，不持久化、不做模型白名单：
+ * - >= 250K 或未知：standard，保持现有行为
+ * - 128K–250K：slim/light
+ * - 64K–128K：slim/balanced
+ * - < 64K：slim/aggressive
+ *
+ * core 用它决定预算/提示词/工具策略，UI 用它展示档位，两边读同一份边界。
+ */
+export const SLIM_CONTEXT_WINDOW_MAX_EXCLUSIVE = 250_000;
+export const BALANCED_CONTEXT_WINDOW_MAX_EXCLUSIVE = 128_000;
+export const AGGRESSIVE_CONTEXT_WINDOW_MAX_EXCLUSIVE = 64_000;
+
+export type ContextBudgetMode = "slim" | "standard";
+export type ContextBudgetIntensity = "light" | "balanced" | "aggressive";
+
+export function resolveContextBudgetMode(
+  contextWindow: number | null | undefined,
+): ContextBudgetMode {
+  return isUsableContextWindow(contextWindow) &&
+    contextWindow < SLIM_CONTEXT_WINDOW_MAX_EXCLUSIVE
+    ? "slim"
+    : "standard";
+}
+
+export function resolveContextBudgetIntensity(
+  contextWindow: number | null | undefined,
+): ContextBudgetIntensity | undefined {
+  if (resolveContextBudgetMode(contextWindow) !== "slim") return undefined;
+  if (contextWindow! < AGGRESSIVE_CONTEXT_WINDOW_MAX_EXCLUSIVE) return "aggressive";
+  if (contextWindow! < BALANCED_CONTEXT_WINDOW_MAX_EXCLUSIVE) return "balanced";
+  return "light";
+}
+
+function isUsableContextWindow(
+  contextWindow: number | null | undefined,
+): contextWindow is number {
+  return (
+    typeof contextWindow === "number" &&
+    Number.isFinite(contextWindow) &&
+    contextWindow > 0
+  );
+}
+
 export type UsageStatsRange = "all" | "7d" | "30d";
 export type CodingPlanUsageRange = "today" | "7d" | "30d" | "custom";
 export type CodingPlanUsageGranularity = "hour" | "day";

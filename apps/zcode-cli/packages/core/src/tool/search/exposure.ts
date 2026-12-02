@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { resolveContextBudgetMode } from "@zcode/shared";
 import { compareMcpServerNames } from "./mcp-diagnostics.js";
 import { LOCAL_TOOL_SEARCH_DESCRIPTION, renderToolSearchAnnouncement } from "./description.js";
 import {
@@ -44,6 +45,19 @@ export function resolveToolSearchMode(
   return "off";
 }
 
+/**
+ * 小窗口模型自动启用本地工具延迟加载：配置为 off 时升级为 local，显式选择保持。
+ * 不支持 tool call 的模型不升级，避免 local 解析抛错。
+ */
+export function resolveEffectiveToolSearchMode(
+  model: Model,
+  mode: ToolSearchMode = "off",
+): ToolSearchMode {
+  if (mode !== "off") return mode;
+  if (!model.properties.supportsToolCall) return mode;
+  return resolveContextBudgetMode(model.properties.contextWindow) === "slim" ? "local" : mode;
+}
+
 export function isDeferredTool(tool: ModelToolContract, metadata?: ToolMetadata): boolean {
   return (
     tool.name !== TOOL_SEARCH_NAME &&
@@ -74,7 +88,10 @@ function resolveToolSearchCatalog(
   preCompactDiscoveredTools: ReadonlySet<string>,
   hasRetainedDefinitions = false,
 ) {
-  const requestedMode = resolveToolSearchMode(input.model, input.mode);
+  const requestedMode = resolveToolSearchMode(
+    input.model,
+    resolveEffectiveToolSearchMode(input.model, input.mode),
+  );
   let hasConfiguredDeferred = false;
   const catalog: ToolSearchCandidate[] = input.tools
     .filter((tool) => requestedMode === "local" || tool.name !== DEFERRED_TOOL_CALL_NAME)
@@ -131,7 +148,9 @@ export function buildToolExposure(input: ToolExposureInput) {
     preCompactDiscoveredTools,
     history.retained.size > 0,
   );
-  const native = resolveToolSearchMode(input.model, input.mode) === "native";
+  const native =
+    resolveToolSearchMode(input.model, resolveEffectiveToolSearchMode(input.model, input.mode)) ===
+    "native";
   const delivery: ToolSearchDelivery = { definitions: [], strippedReferences: [] };
   const stripped = new Set(history.stripped.keys());
   if (native) {
@@ -269,7 +288,11 @@ export function buildToolSearchAnnouncement(
   compactDiscoveredTools?: ReadonlySet<string>,
 ): RuntimeAttachmentEntry | undefined {
   // Off 不需要公告或提升信息，保持关闭路径不扫描公告历史。
-  if (resolveToolSearchMode(input.model, input.mode) === "off") return undefined;
+  if (
+    resolveToolSearchMode(input.model, resolveEffectiveToolSearchMode(input.model, input.mode)) ===
+    "off"
+  )
+    return undefined;
   // Bug 根因：全量 metadata 与增量正文不一致，compact 保留尾部时会误以为旧名称仍在上下文。
   // 只从保留的公告事实恢复状态；恢复提示不算完整列名，原始列名被压缩后仍需补齐。
   const announced = new Set<string>();

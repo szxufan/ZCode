@@ -659,6 +659,7 @@ async function executeToolCallImpl(
         traceContext,
         canonicalToolCall.id,
         executionAbortController.signal,
+        model,
       );
       failureStage = "post_hook";
       // 修复原因：Hook 原来按“是否抛错”选事件；Bash 非零退出、MCP isError 不抛错，模型收到

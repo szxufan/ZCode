@@ -31,6 +31,8 @@ import type {
   ContextUsageMessageRoleBreakdown,
 } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { resolveContextBudgetProfile } from "../../compact/policy.js";
+import { resolveEffectiveToolSearchMode } from "../../tool/search/exposure.js";
 import { currentSkillCatalog } from "./context.js";
 
 type ContextUsageBreakdownSource = ContextUsageCategory["source"];
@@ -155,6 +157,11 @@ export function buildContextUsageSnapshot(
   this: AgentRuntimeInternal,
   options: RunModelTextRequestOptions,
 ): ContextUsageSnapshot {
+  const budgetProfile = resolveContextBudgetProfile({
+    contextWindow: options.model.properties.contextWindow,
+    maxOutputTokens: options.model.optionSpecs.maxOutputTokens.max,
+    configuredSkillMetadataBudget: this.config.skillMetadataBudget,
+  });
   const contextSections = this.latestContextBuildResult?.sections ?? [];
   const systemPromptSections = contextSections.map((section) => ({
     name: section.name,
@@ -210,6 +217,20 @@ export function buildContextUsageSnapshot(
     totalChars,
     totalTokens,
     model: `${options.model.providerId}/${options.model.modelId}`,
+    budgetProfile: {
+      mode: budgetProfile.mode,
+      ...(budgetProfile.intensity === undefined ? {} : { intensity: budgetProfile.intensity }),
+      contextWindow: budgetProfile.contextWindow ?? null,
+      outputReserveTokens: budgetProfile.outputReserveTokens,
+      bufferTokens: budgetProfile.bufferTokens,
+      autoCompactThreshold: budgetProfile.autoCompactThreshold,
+      toolResultMaxBytes: budgetProfile.toolResultMaxBytes,
+      readDefaultMaxLines: budgetProfile.readDefaultMaxLines,
+      effectiveToolSearchMode: resolveEffectiveToolSearchMode(
+        options.model,
+        this.config.toolSearch?.mode,
+      ),
+    },
     categories: categoriesWithPercent,
     categoryBreakdown,
     composition,

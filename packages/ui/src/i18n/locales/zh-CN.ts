@@ -3580,7 +3580,7 @@ const zhCN: Record<string, string> = {
   "settings.integratedTerminalShell.auto": "自动选择",
   "settings.toolSearch": "工具搜索",
   "settings.toolSearchDescription":
-    "自动：按模型选择原生或本地搜索；本地：通过本地搜索按需加载工具；关闭：发送完整工具目录。新建会话或应用重启后恢复会话时生效，当前会话保持原设置。",
+    "自动：按模型选择原生或本地搜索；本地：通过本地搜索按需加载工具；关闭：发送完整工具目录。上下文窗口小于 250K 的模型即使关闭也会自动使用本地搜索。新建会话或应用重启后恢复会话时生效，当前会话保持原设置。",
   "settings.toolSearchExperimentalNotice":
     "实验性功能。若模型供应商未完整支持原生 ToolSearch，使用原生模式可能导致缓存失效并增加 Token 用量。",
   "settings.toolSearch.auto": "自动",
@@ -6157,6 +6157,9 @@ const zhCN: Record<string, string> = {
   "chat.reasoning.durationSeconds": "持续了 {seconds} 秒",
   "chat.contextUsage": "上下文已用 {used} / 总量 {total}",
   "chat.contextUsage.title": "上下文容量",
+  "chat.contextUsage.slimMode": "精简上下文",
+  "chat.contextUsage.slimModeDescription":
+    "该模型窗口小于 250K，ZCode 会自动精简固定上下文与工具输出。",
   "chat.contextUsageDescription": "提示词、工具调用和回复都会共享上下文窗口。",
   "chat.contextUsage.cacheHitRate": "平均缓存命中率",
   "chat.contextUsage.breakdown": "上下文来源",

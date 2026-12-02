@@ -893,7 +893,8 @@ modules:
       - apps/zcode-cli/packages/core/tests/tool-search
       - apps/zcode-cli/packages/core/src/agent/tool-search-hydration.ts
     managed: true
-    requires: [zcode-cli]
+    # 小窗口模型按 shared 的 contextWindow 档位自动启用 local search。
+    requires: [zcode-cli, shared]
     publicEntrypoints:
       - apps/zcode-cli/packages/core/src/tool/search/contract.ts
       - apps/zcode-cli/packages/core/src/tool/search/exposure.ts

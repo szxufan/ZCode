@@ -3542,7 +3542,7 @@ const jaJP: Record<string, string> = {
   "settings.integratedTerminalShell.auto": "自動",
   "settings.toolSearch": "ツール検索",
   "settings.toolSearchDescription":
-    "「自動」はモデルに応じてネイティブ検索またはローカル検索を選択します。「ローカル」は必要に応じてツールを読み込みます。「オフ」はツールカタログ全体を送信します。新しいセッションとアプリ再起動後に復元されたセッションに適用され、実行中のセッションは現在の設定を維持します。",
+    "「自動」はモデルに応じてネイティブ検索またはローカル検索を選択します。「ローカル」は必要に応じてツールを読み込みます。「オフ」はツールカタログ全体を送信します。コンテキストウィンドウが 250K 未満のモデルはオフでもローカル検索を自動使用します。新しいセッションとアプリ再起動後に復元されたセッションに適用され、実行中のセッションは現在の設定を維持します。",
   "settings.toolSearchExperimentalNotice":
     "実験的な機能です。ネイティブ ToolSearch に完全には対応していないモデルプロバイダーでネイティブモードを使用すると、プロンプトキャッシュが無効になり、トークン使用量が増える可能性があります。",
   "settings.toolSearch.auto": "自動",
@@ -6286,6 +6286,9 @@ const jaJP: Record<string, string> = {
   "chat.reasoning.durationSeconds": "{seconds} 秒",
   "chat.contextUsage": "コンテキスト使用量 {used} / {total}",
   "chat.contextUsage.title": "コンテキストウィンドウ",
+  "chat.contextUsage.slimMode": "コンテキスト節約",
+  "chat.contextUsage.slimModeDescription":
+    "このモデルのコンテキストウィンドウは 250K 未満のため、固定コンテキストとツール出力を自動的に削減します。",
   "chat.contextUsageDescription":
     "プロンプトのテキスト、ツール呼び出し、応答はすべてこのコンテキストウィンドウを共有します。",
   "chat.contextUsage.cacheHitRate": "平均キャッシュヒット率",
