@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.2.0](https://github.com/szxufan/ZCode/compare/v4.1.0...v4.2.0) (2026-12-02)
+
+### Features
+
+* **compact:** 小窗口模型自动精简上下文 ([dc88fd4](https://github.com/szxufan/ZCode/commit/dc88fd4f50e0761bdf55d819f4abf340035ebb43))
+
 ## [4.1.0](https://github.com/szxufan/ZCode/compare/v4.0.8...v4.1.0) (2026-12-01)
 
 ### Features
