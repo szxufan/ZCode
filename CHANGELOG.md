@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.2.1](https://github.com/szxufan/ZCode/compare/v4.2.0...v4.2.1) (2026-12-02)
+
+### Bug Fixes
+
+* **ci:** install 阶段不再重复执行 zcode-cua 类型检查 ([a717151](https://github.com/szxufan/ZCode/commit/a71715104b070ccd747503bc64591e52591da273))
+
 ## [4.2.0](https://github.com/szxufan/ZCode/compare/v4.1.0...v4.2.0) (2026-12-02)
 
 ### Features
