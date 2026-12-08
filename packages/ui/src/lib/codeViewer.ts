@@ -85,6 +85,22 @@ export interface TextCodeViewerSource extends CodeViewerWorkspaceScope {
   language: BundledLanguage;
 }
 
+export interface RepositoryReviewSource extends CodeViewerWorkspaceScope {
+  type: "repository-review";
+  title: string;
+  path?: string;
+  workspacePath: string;
+}
+
+export interface AgentTurnReviewSource extends CodeViewerWorkspaceScope {
+  type: "agent-turn-review";
+  title: string;
+  path?: string;
+  sessionId: string;
+  messageId: string;
+  items: { path: string; patch: string; additions: number; deletions: number }[];
+}
+
 export interface PatchCodeViewerSource extends CodeViewerWorkspaceScope {
   type: "patch";
   title: string;
@@ -139,6 +155,8 @@ export type CodeViewerSource =
   | CodeReviewCodeViewerSource
   | TextCodeViewerSource
   | PatchCodeViewerSource
+  | AgentTurnReviewSource
+  | RepositoryReviewSource
   | MultiFileDiffCodeViewerSource
   | ImageCodeViewerSource
   | MediaCodeViewerSource

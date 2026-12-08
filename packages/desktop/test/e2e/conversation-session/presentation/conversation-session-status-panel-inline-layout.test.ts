@@ -1,15 +1,15 @@
 import { openStatusCapsule } from "#e2e/helpers/status-capsule";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setRendererViewport, clearRendererViewport } from "#e2e/helpers/renderer-viewport";
 import { TID_TASK_NEW_BUTTON } from "@zcode/shared/test-ids";
-import { clearAppData } from "#e2e/helpers/desktop-app";
-import {
+import { clearAppData, DEFAULT_WORKSPACE } from "#e2e/helpers/desktop-app";import {
   E2E_REPLY_TOKEN,
   getV4ConversationState,
   selectV4TaskById,
   prepareV4ConversationE2E,
   sendV4Prompt,
+  switchV4Mode,
   startNewV4Draft,
   waitForV4AssistantMessageContaining,
   waitForV4ConversationState,
@@ -26,6 +26,7 @@ const DRAFT_WIDTH_CLASS = "max-w-2xl";
 
 describe("会话区 status panel inline layout E2E", () => {
   after(async () => {
+    await rm(join(DEFAULT_WORKSPACE, "atc-mobile-summary.txt"), { force: true });
     await clearRendererViewport();
     await browser.electron.restoreAllMocks();
     await clearAppData();
@@ -163,6 +164,14 @@ describe("会话区 status panel inline layout E2E", () => {
       await $('[data-status-capsule-content="goal"]').waitForDisplayed({ reverse: true });
       await expectCapsuleLayout("关闭浮层后消息列或输入区发生横向偏移");
     }
+    await selectV4TaskById(completedTaskId);
+    await switchV4Mode("yolo");
+    await sendV4Prompt("E2E_ATC_MOBILE: write the requested file.");
+    await waitForV4AssistantMessageContaining("E2E_ATC_MOBILE_OK");
+    await waitForV4ConversationState((s) => s.state === "idle", "写文件轮未完成", 60000);
+    await sendV4Prompt("E2E_ATC_NO_CHANGES: explain only.");
+    await waitForV4AssistantMessageContaining("E2E_ATC_NO_CHANGES_OK");
+    await waitForV4ConversationState((s) => s.state === "idle", "无修改轮未完成", 60000);
   });
 });
 
@@ -261,8 +270,8 @@ function getChatLayoutSnapshot(): Promise<ChatLayoutSnapshot> {
       dockTransitionProperty: dockStyle?.transitionProperty ?? "",
       dockTransitionDuration: dockStyle?.transitionDuration ?? "",
       bottomGap: scroll
-        ? scroll.parentElement!.getBoundingClientRect().bottom -
-          scroll.getBoundingClientRect().bottom
+        ? scroll.getBoundingClientRect().bottom -
+          dock!.querySelector("[data-composer-layout]")!.getBoundingClientRect().bottom
         : 0,
       dockBottomPadding: dockStyle?.paddingBottom ?? "",
       messageMask: message ? getComputedStyle(message).maskImage : "none",

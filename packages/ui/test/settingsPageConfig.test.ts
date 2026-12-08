@@ -63,8 +63,8 @@ describe("settingsPageConfig", () => {
           "hooks",
         ],
       },
-      // dataSync/projects 为上游数据同步与项目设置分区。
-      { id: "dataAndStats", sections: ["dataSync", "usage", "projects", "archives"] },
+      // dataSync/projects 为上游数据同步与项目设置分区；worktrees 为上游 v4.2.0 新增分区。
+      { id: "dataAndStats", sections: ["dataSync", "usage", "projects", "worktrees", "archives"] },
     ]);
     expect(settingsSections.map((section) => section.id)).toEqual([
       "general",
@@ -86,6 +86,7 @@ describe("settingsPageConfig", () => {
       "dataSync",
       "usage",
       "projects",
+      "worktrees",
       "archives",
     ]);
   });

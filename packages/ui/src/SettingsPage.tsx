@@ -52,12 +52,16 @@ import {
   consumePendingSettingsPluginTab,
   consumePendingSettingsModelProviderTarget,
   consumePendingSettingsUsageTab,
+  consumePendingSettingsWorktreesTarget,
   resolveSettingsSection,
   setPendingSettingsSectionIntent,
   shouldFallbackSettingsUsageTabToApp,
   writeLastSettingsSectionPreference,
   type SettingsModelProviderTarget,
+  type SettingsWorktreesTarget,
 } from "@/lib/settingsNavigation.js";
+import { WorktreesSettingsSection } from "@/managed-worktrees/index.js";
+import type { WorktreeTaskTarget } from "@/managed-worktrees/WorktreeInventoryRow.js";
 import { readSidebarUsageCodingPlanSourcePreference } from "@/lib/sidebarUsageCodingPlanProviderPreference.js";
 import {
   resolveEntitledAccountProviderAccess,
@@ -311,6 +315,7 @@ export function SettingsPage({
   captionWorkspacePath,
   onBack,
   onCreateTask,
+  onOpenTask,
   onOpenWorkspace,
   onOpenRemoteWorkspace,
   allowOpenWorkspace = true,
@@ -322,8 +327,10 @@ export function SettingsPage({
   windowsWindowControlsRightPaddingPx?: number;
   captionWorkspacePath?: string | null;
   onBack?: () => void;
-  /** 设置页内跳转到指定会话（分享管理「跳转对话」）；Root 注入。 */
+  /** 设置页内跳转到指定会话；Root 注入。 */
   onCreateTask?: (request?: CreateTaskRequest) => void;
+  /** worktree 清单里直接打开任务；Root 注入（不传则隐藏行内入口）。 */
+  onOpenTask?: (target: WorktreeTaskTarget) => void;
   onOpenWorkspace?: () => void;
   onOpenRemoteWorkspace?: (preference?: RemoteConnectionOpenPreference) => void;
   /** 远程设备卡「新任务」：激活该设备已打开的 tab 并开新草稿（Root 注入）。 */
@@ -357,6 +364,10 @@ export function SettingsPage({
   });
   const [targetSourceServerId, setTargetSourceServerId] = useState(
     consumePendingSettingsSourceServerId,
+  );
+  // 项目菜单 › Worktrees 的落点（预选设备与项目）；version 让同一分区内的再次跳转重建页面状态。
+  const [worktreesTarget, setWorktreesTarget] = useState<SettingsWorktreesTarget | undefined>(
+    consumePendingSettingsWorktreesTarget,
   );
   const [searchTarget, setSearchTarget] = useState<{ id: SettingsSearchId } | null>(null);
   const [targetSourceServerDetails, setTargetSourceServerDetails] = useState(
@@ -702,6 +713,7 @@ export function SettingsPage({
   const navigateToSettingsSection = (section: SettingsSectionId, setting?: SettingsSearchId) => {
     setPluginNavigationOrigin(undefined);
     setTargetSourceServerId(undefined);
+    setWorktreesTarget(undefined);
     // SG-01：worktree 审核上下文只属于「去审核」那次导航；侧栏或搜索进入钩子时按普通入口。
     setHookWorkspacePath(undefined);
     setSettingsSectionNavigationVersion((version) => version + 1);
@@ -905,6 +917,7 @@ export function SettingsPage({
         // 设置入口是一级路由边界。即使仍落在同一 section，也必须销毁旧的 New/Edit/Detail 子状态。
         setSettingsSectionNavigationVersion((version) => version + 1);
         setTargetSourceServerId(section === "remoteDevices" ? detail?.sourceServerId : undefined);
+        setWorktreesTarget(section === "worktrees" ? detail?.worktreesTarget : undefined);
         setTargetSourceServerDetails(
           section === "remoteDevices" && detail?.sourceServerDetails === true,
         );
@@ -1214,14 +1227,17 @@ export function SettingsPage({
         featureId: "settings.storage",
         action: "change_data_directory",
         trigger: "button",
-        operation: () => localHostServices.settingService.updateDataBaseDir(dir || undefined),
+        operation: () =>
+          platform.updateDataBaseDir
+            ? platform.updateDataBaseDir(dir || undefined)
+            : localHostServices.settingService.updateDataBaseDir(dir || undefined),
         completed: { resultSource: "setting_service", requiresRestart: true },
         failureStage: "data_directory_update",
       });
       // Bugfix: 迁移失败时不能先把本地状态改成失败路径，否则设置页会误显示为已切换。
       setDataBaseDir(dir);
     },
-    [localHostServices.settingService],
+    [localHostServices.settingService, platform],
   );
   const handleTaskAutoArchiveEnabledChange = useCallback(
     async (enabled: boolean) => {
@@ -2240,7 +2256,15 @@ export function SettingsPage({
                               />
                               <ArchiveManagement />
                             </div>
-                          ) : activeSection === "usage" ? (
+) : activeSection === "worktrees" && isDesktop ? (
+                            <WorktreesSettingsSection
+                              key={`worktrees:${settingsSectionNavigationVersion}`}
+                              workspacePath={activeWorkspacePath}
+                              workspaceIdentity={activeWorkspaceIdentity}
+                              {...(worktreesTarget ? { initialTarget: worktreesTarget } : {})}
+                              {...(onOpenTask ? { onOpenTask } : {})}
+                            />
+) : activeSection === "usage" ? (
                             <UsageStatsSection
                               activeTab={usageActiveTab}
                               providerSourcesLoading={usageProviderSettingsLoading}

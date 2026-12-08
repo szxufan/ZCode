@@ -27,6 +27,7 @@ export async function drainInlineGuideForNextRequest(
   if (!activeTurn || !runtime.hasInlineGuidePendingInput(activeTurn)) return false;
 
   const drained = await runtime.drainPendingInput({
+    abortSignal: state.turnAbortSignal,
     activeTurn,
     events: state.events,
     traceContext: state.turnTraceContext,
@@ -63,6 +64,8 @@ export async function drainInlineGuideForNextRequest(
   }
   state.repeatedToolCallSignature = undefined;
   state.repeatedToolCallStreakCount = 0;
+  state.repeatedToolResultHistory = undefined;
+  state.repeatedToolResultWarnedKeys = undefined;
   return true;
 }
 

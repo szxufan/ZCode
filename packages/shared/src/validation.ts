@@ -3,6 +3,12 @@ import { remoteConversationTelemetryEventSchema } from "./conversation-telemetry
 import { databaseStartupControlSchema, databaseStartupStateSchema } from "./database-startup.js";
 import { mcpAppInstanceSchema } from "./mcp-apps/instance.js";
 import {
+  DATA_BASE_DIR_FORBIDDEN_WINDOWS_INSTALL_DIR_ERROR_CODE,
+  DATA_BASE_DIR_MIGRATION_CORRUPT_ERROR_CODE,
+  DATA_BASE_DIR_MIGRATION_SYMLINK_ERROR_CODE,
+  DATA_BASE_DIR_MIGRATION_UNVERIFIED_ERROR_CODE,
+} from "./settings-errors.js";
+import {
   automationSessionCreateTelemetrySchema,
   sessionCreateTelemetrySchema,
 } from "./sessionCreateTelemetry.js";
@@ -57,6 +63,7 @@ export type CredentialCipherReply = z.infer<typeof credentialCipherReplySchema>;
 import { networkCaptureControlSchema, networkCaptureBatchSchema } from "./networkCapture.js";
 import { browserCommandSchema } from "./browser-use/commands.js";
 import { browserCommandResultSchema } from "./browser-use/result.js";
+import { browserBackendDescriptorSchema } from "./browser-use/backend.js";
 import { modelSelectionSchema } from "./model-selection.js";
 import { localeSchema, replyLanguageSchema } from "./validationAppSettings.js";
 import { zcodeProcessDiagnosticSchema } from "./process-diagnostic.js";
@@ -249,6 +256,8 @@ export const hostInitLocalMessageSchema = z.object({
   browserBackendIdentity: z
     .object({ id: nonEmptyStringSchema, generation: z.number().int().nonnegative() })
     .optional(),
+  /** 已连接的 Chrome 扩展 backend；Host 重建时由 Main 带上当前快照，之后靠变更消息增量同步。 */
+  browserExtensionBackends: z.array(browserBackendDescriptorSchema).optional(),
   type: z.literal("init-local"),
   databaseStartupId: z.string().min(1).max(128).optional(),
   hostId: nonEmptyStringSchema.optional(),
@@ -492,6 +501,14 @@ export const hostBrowserExecuteResultMessageSchema = z.object({
   result: browserCommandResultSchema,
 });
 
+// main → host：Chrome 扩展 backend 连接/断开后的完整快照（Main 是唯一事实源，Host 只缓存最新值）。
+export const hostBrowserExtensionBackendsChangedMessageSchema = z
+  .object({
+    type: z.literal("browser-extension-backends-changed"),
+    browsers: z.array(browserBackendDescriptorSchema),
+  })
+  .strict();
+
 export const hostCredentialCipherResultMessageSchema = credentialCipherReplySchema
   .extend({
     type: z.literal("credential-cipher-result"),
@@ -505,7 +522,40 @@ export const hostCredentialCipherRequestResponseSchema = credentialCipherRequest
   .strict();
 
 /** 目标数据根路径上限：覆盖 Windows 长路径，同时限制私有通道载荷。 */
-const CREDENTIAL_KEY_SHARE_TARGET_MAX_CHARS = 32_767;
+const DATA_BASE_DIR_PATH_MAX_CHARS = 32_767;
+export const updateDataBaseDirPathSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(DATA_BASE_DIR_PATH_MAX_CHARS)
+  .refine((path) => !path.includes("\0"))
+  .optional();
+
+export const hostUpdateDataBaseDirMessageSchema = z
+  .object({
+    type: z.literal("update-data-base-dir"),
+    requestId: z.uuid(),
+    dataBaseDir: updateDataBaseDirPathSchema,
+  })
+  .strict();
+
+export const hostDataBaseDirUpdateResultResponseSchema = z
+  .object({
+    type: z.literal("data-base-dir-update-result"),
+    requestId: z.uuid(),
+    ok: z.boolean(),
+    errorCode: z
+      .enum([
+        DATA_BASE_DIR_FORBIDDEN_WINDOWS_INSTALL_DIR_ERROR_CODE,
+        DATA_BASE_DIR_MIGRATION_CORRUPT_ERROR_CODE,
+        DATA_BASE_DIR_MIGRATION_SYMLINK_ERROR_CODE,
+        DATA_BASE_DIR_MIGRATION_UNVERIFIED_ERROR_CODE,
+      ])
+      .optional(),
+  })
+  .strict();
+export type HostDataBaseDirUpdateResult = z.infer<typeof hostDataBaseDirUpdateResultResponseSchema>;
+
 export const CREDENTIAL_KEY_SHARE_UNAVAILABLE_ERROR_CODE = "CREDENTIAL_SECURE_STORAGE_UNAVAILABLE";
 
 // Host → Main：数据存储路径切换后请求登记系统密钥。路径保持原值，不做 trim 等改写。
@@ -513,7 +563,7 @@ export const hostCredentialKeyShareRequestResponseSchema = z
   .object({
     type: z.literal("credential-key-share-request"),
     requestId: z.string().uuid(),
-    targetBaseDir: z.string().min(1).max(CREDENTIAL_KEY_SHARE_TARGET_MAX_CHARS),
+    targetBaseDir: z.string().min(1).max(DATA_BASE_DIR_PATH_MAX_CHARS),
   })
   .strict();
 
@@ -657,9 +707,11 @@ export const hostIncomingMessageSchema = z.discriminatedUnion("type", [
   hostSessionMessageDeliveryResultMessageSchema,
   hostCronRunMessageSchema,
   hostBrowserExecuteResultMessageSchema,
+  hostBrowserExtensionBackendsChangedMessageSchema,
   hostLocalMediaPreviewPathAuthorizeResultMessageSchema,
   hostCredentialCipherResultMessageSchema,
   hostCredentialKeyShareResultMessageSchema,
+  hostUpdateDataBaseDirMessageSchema,
   hostPluginSandboxRegisterResultMessageSchema,
   hostCuaPipFocusChangedMessageSchema,
   hostApplicationLocaleChangedMessageSchema,
@@ -979,11 +1031,11 @@ export const hostAgentRunningTaskCountChangedResponseSchema = z.object({
 });
 
 /**
- * 关闭窗口或退出应用会中断、且无法恢复的 Host 事项（docs/git/worktree.md §6.4）。
- * 第一版只有"正在新 worktree 中启动的任务"；以后可加入其他会被关闭中断的 Host 任务。
+ * 关闭窗口或退出应用会中断、且无法恢复的 Host 事项（docs/git/worktree.md §6.4）：
+ * 正在新 worktree 中启动的任务、正在后台删除的 worktree；以后可加入其他会被关闭中断的 Host 任务。
  */
 export const hostQuitBlockerSchema = z.object({
-  kind: z.enum(["worktree-creating"]),
+  kind: z.enum(["worktree-creating", "worktree-removing"]),
   count: z.number().int().positive(),
 });
 export type HostQuitBlocker = z.infer<typeof hostQuitBlockerSchema>;
@@ -1305,6 +1357,7 @@ export const hostResponseMessageSchema = z.discriminatedUnion("type", [
   hostLocalMediaPreviewPathAuthorizeRequestResponseSchema,
   hostCredentialCipherRequestResponseSchema,
   hostCredentialKeyShareRequestResponseSchema,
+  hostDataBaseDirUpdateResultResponseSchema,
   hostPluginSandboxRegisterRequestResponseSchema,
   hostNetworkTelemetryBatchResponseSchema,
   hostProviderProvisioningSourceChangedResponseSchema,

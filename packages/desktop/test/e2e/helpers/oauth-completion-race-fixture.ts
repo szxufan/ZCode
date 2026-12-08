@@ -9,8 +9,6 @@ export async function prepareOAuthCompletionRaceFixture(
   const credentialRecovery = specs.some((spec) =>
     spec.endsWith("credential-store-recovery.test.ts"),
   );
-  // 保留给仍存在的 credential-store-recovery 专项；OAuth 完成竞态/退出登录门禁专项已删除。
-  if (!credentialRecovery) return null;
   let tokenResponse: ServerResponse | undefined;
   let tokenRequests = 0;
   let readyResponses = 0;
@@ -26,6 +24,8 @@ export async function prepareOAuthCompletionRaceFixture(
   let profileHeld = false;
   let globalSubjectProbe = false;
   let shortExpiry = false;
+  // 登录结局埋点用例：让查询直接返回授权失败 / 缺字段的 ready / 业务错误信封，覆盖各失败原因码。
+  let pollOutcome: "failed" | "invalid" | "rejected" | null = null;
   let flowExpiresAtMs = 0;
   const profileWaiters: Array<() => void> = [];
   const server = createServer(async (request, response) => {
@@ -48,6 +48,10 @@ export async function prepareOAuthCompletionRaceFixture(
       response.end("{}");
     } else if (path === "/__e2e/short-expiry") {
       shortExpiry = new URL(request.url!, "http://fixture").searchParams.get("enabled") === "true";
+      response.end("{}");
+    } else if (path === "/__e2e/poll-outcome") {
+      const mode = new URL(request.url!, "http://fixture").searchParams.get("mode");
+      pollOutcome = mode === "failed" || mode === "invalid" || mode === "rejected" ? mode : null;
       response.end("{}");
     } else if (path === "/__e2e/profile-hold") {
       profileHeld = new URL(request.url!, "http://fixture").searchParams.get("held") === "true";
@@ -188,6 +192,16 @@ export async function prepareOAuthCompletionRaceFixture(
           setTimeout(resolve, Math.max(0, flowExpiresAtMs + 2_500 - Date.now())),
         );
         response.end('{"code":0,"data":{"status":"pending"}}');
+        return;
+      }
+      if (pollOutcome) {
+        response.end(
+          pollOutcome === "failed"
+            ? '{"code":0,"data":{"status":"failed"}}'
+            : pollOutcome === "invalid"
+              ? '{"code":0,"data":{"status":"ready"}}'
+              : '{"code":40001,"msg":"e2e controlled poll rejection"}',
+        );
         return;
       }
       if (clockMode) {

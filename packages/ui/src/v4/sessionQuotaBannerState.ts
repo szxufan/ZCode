@@ -1,6 +1,8 @@
 import {
   BUILTIN_MODEL_PROVIDER_IDS,
   isStartPlanModelProviderId,
+  isIndividualCodingPlanModelProviderId,
+  type CodingPlanCreditsSnapshot,
   type UsageEntitlementSnapshot,
 } from "@zcode/shared";
 import type {
@@ -17,6 +19,9 @@ import {
 } from "@/v4/startPlanQuotaBuckets.js";
 
 export type SessionQuotaBannerKind =
+  | "personal-low"
+  | "personal-exhausted"
+  | "personal-credits"
   | "model-very-low"
   | "model-exhausted"
   | "daily-exhausted"
@@ -33,6 +38,9 @@ export interface SessionQuotaBannerState {
   modelName: string | null;
   /** 仅低额度提醒携带稳定桶周期键；不影响其他业务错误关闭。 */
   reminderKey?: string;
+  /** 个人额度提醒仅会话内去重，不复用 Start 的持久化提醒。 */
+  personalPeriodKey?: string;
+  showCreditsCopy?: boolean;
   reminderExpiresAt?: number;
   /** 与桶有效性一致的快照时间，不能换算为设备时钟。 */
   reminderReferenceTime?: number;
@@ -86,14 +94,38 @@ export function buildSessionQuotaBannerState(params: {
   activeProviderId: string | null;
   snapshot: UsageEntitlementSnapshot | null;
   modelId: string | null;
+  credits?: CodingPlanCreditsSnapshot | null;
+  creditsRolloutEnabled?: boolean;
+  creditsScope?: string;
   serverQuotaExhausted?: boolean;
   isReminderHidden?: (key: string, referenceTime: number) => boolean;
   serverConcurrentLimited?: boolean;
+  personalConcurrentLimited?: boolean;
   serverConcurrentLimitBusinessCode?: "3008" | "3009" | "3010";
   serverConcurrentLimitReason?: StartPlanConcurrentLimitBannerReason;
   serverProviderLimitedBusinessCode?: GlmQuotaBannerBusinessCode;
   serverProviderLimitedMessage?: string | null;
 }): SessionQuotaBannerState {
+  const personal = params.snapshot;
+  const activePersonal = Boolean(
+    params.activeProviderId &&
+    isIndividualCodingPlanModelProviderId(params.activeProviderId) &&
+    personal?.provider?.id === params.activeProviderId &&
+    personal.authenticated &&
+    !personal.unavailableReason &&
+    personal.context?.scope !== "team" &&
+    personal.subscription?.details.length,
+  );
+  const balance = params.creditsRolloutEnabled === true ? params.credits?.balance : null;
+  const balanceKnown = Boolean(
+    balance && (balance.packageCount === 0 || balance.remainingPercent !== null),
+  );
+  // 只在余额已知时接管模型额度错误。关停或余额未知时保留平台原文和重置时间。
+  const personalQuotaError =
+    activePersonal &&
+    balanceKnown &&
+    (params.serverProviderLimitedBusinessCode === "1308" ||
+      params.serverProviderLimitedBusinessCode === "1310");
   if (
     params.serverConcurrentLimited === true &&
     params.activeProviderId &&
@@ -138,6 +170,7 @@ export function buildSessionQuotaBannerState(params: {
 
   if (
     params.serverProviderLimitedBusinessCode &&
+    !personalQuotaError &&
     params.activeProviderId &&
     isGlmQuotaBannerProviderId(params.activeProviderId)
   ) {
@@ -232,6 +265,7 @@ export function buildSessionQuotaBannerDismissKey(
 ): string | null {
   if (!state.visible || !state.kind) return null;
   if (state.reminderKey) return state.reminderKey;
+  if (state.personalPeriodKey) return state.personalPeriodKey;
   return [
     state.kind,
     state.concurrentLimitBusinessCode ?? "",

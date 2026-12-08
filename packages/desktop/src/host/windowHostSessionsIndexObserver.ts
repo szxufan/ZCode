@@ -115,8 +115,9 @@ export function createWindowHostSessionsIndexObserver(options: {
       const running = new Set<string>();
       for (const session of frame.payload.snapshot.sessions) {
         summaries.set(session.sessionId, session);
-        if (session.phase === "running" || session.phase === "prewarming")
+        if (session.phase === "running" || session.phase === "prewarming") {
           running.add(session.sessionId);
+        }
       }
       cursor = { logEpoch: frame.payload.snapshot.logEpoch, seq: frame.toSeq };
       recovering = false;

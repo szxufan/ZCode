@@ -546,6 +546,7 @@ export function extractToolCallsFromResult(
           input: tc.input,
           providerExecuted: tc.providerExecuted,
           blockIndex: tc.blockIndex,
+          ...(tc.providerReplay ? { providerReplay: tc.providerReplay } : {}),
         });
       }
     }
@@ -561,6 +562,7 @@ export function extractToolCallsFromResult(
           input: tc.input,
           providerExecuted: tc.providerExecuted,
           blockIndex: tc.blockIndex,
+          ...(tc.providerReplay ? { providerReplay: tc.providerReplay } : {}),
         });
       }
     }

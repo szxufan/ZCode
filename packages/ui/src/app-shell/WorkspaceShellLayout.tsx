@@ -58,7 +58,10 @@ import {
   useManagedWorktreeSettlements,
   useWorktreeSupport,
 } from "@/managed-worktrees/index.js";
-import type { ManagedWorktreeCreationSettlement } from "@zcode/shared";
+import {
+  remoteHostIdFromWorkspaceIdentity,
+  type ManagedWorktreeCreationSettlement,
+} from "@zcode/shared";
 import { ScopedErrorBoundary } from "@/ErrorBoundary.js";
 
 import { AUTOMATIONS_TOAST_ANCHOR_ID, AutomationsSection } from "@/settings/AutomationsSection.js";
@@ -387,6 +390,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   handleOpenWorkflowActorSession,
   handleOpenWorkflowWorkspace,
   handleOpenWorkflowArtifact,
+  handleOpenAttachmentPreview,
   handleCloseCodeViewer,
   handleCloseGit,
   handleActivateSidePaneTab,
@@ -1343,7 +1347,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   const draftProjectId = useZCodeSessionStore(
     (state) => state.getWorkspaceState(workspaceAbsPath, workspaceIdentity).draftProjectId ?? null,
   );
-  // worktree 复选框只对本地桌面的 Git 项目草稿开放（docs/git/worktree.md §3.1）。
+  // worktree 复选框对桌面的 Git 项目草稿开放，本地与远程项目相同（docs/git/worktree.md §3.1、§3.13）；
+  // 手机与 Web 不提供创建入口。
   const worktreeEligible =
     activeWorkspacePurpose === "project" &&
     !isOfficeMode &&
@@ -1383,9 +1388,12 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   // 创建结束：会话已启动则打开它；放弃则把首条消息放回新草稿（§3.5）。只处理当前展示的记录。
   const handleWorktreeSettlement = useCallback(
     (settlement: ManagedWorktreeCreationSettlement) => {
+      // 修复原因：曾用当前 Shell 的 workspaceIdentity 读取记录所属 workspace 的状态；当前 tab 与记录
+      // 不属于同一个设备时读到另一个 workspace，创建视图不会结束。记录自带 identity（远程项目，§3.13）。
+      const identity = settlement.workspaceIdentity;
       const state = useZCodeSessionStore
         .getState()
-        .getWorkspaceState(settlement.workspacePath, workspaceIdentity);
+        .getWorkspaceState(settlement.workspacePath, identity);
       if (state.draftWorktreeCreationId !== settlement.creationId) return;
       const creation = worktreeCreationsRef.current.find(
         (entry) => entry.id === settlement.creationId,
@@ -1396,25 +1404,22 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
         beginWorktreeHandoff(
           settlement.workspacePath,
           { sessionId: settlement.sessionId, creation },
-          workspaceIdentity,
+          identity,
         );
-      viewWorktreeCreation(settlement.workspacePath, null, workspaceIdentity);
+      viewWorktreeCreation(settlement.workspacePath, null, identity);
       if (settlement.outcome === "session-started") {
-        handleSelectTaskInChat(settlement.workspacePath, settlement.sessionId);
+        handleSelectTaskInChat(settlement.workspacePath, settlement.sessionId, identity);
         return;
       }
+      // 远程项目的草稿按项目所在设备准备（与项目菜单"新建任务"相同）。
+      const hostId = identity ? remoteHostIdFromWorkspaceIdentity(identity) : null;
       handleCreateTaskInChat({
         ...(state.draftProjectId !== undefined ? { projectId: state.draftProjectId } : {}),
+        ...(hostId ? { hostId } : {}),
         ...(settlement.promptText ? { initialPrompt: settlement.promptText } : {}),
       });
     },
-    [
-      beginWorktreeHandoff,
-      handleCreateTaskInChat,
-      handleSelectTaskInChat,
-      viewWorktreeCreation,
-      workspaceIdentity,
-    ],
+    [beginWorktreeHandoff, handleCreateTaskInChat, handleSelectTaskInChat, viewWorktreeCreation],
   );
   useManagedWorktreeSettlements(handleWorktreeSettlement);
   const draftComposerHeader = useMemo(
@@ -1446,6 +1451,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             // worktree 模式：分支只决定新 worktree 的起点，不切换主目录（§3.2）。
             <WorktreeBranchPicker
               projectId={draftProjectId}
+              workspaceIdentity={workspaceIdentity}
               selectedRef={draftWorktree.ref}
               // Bug 原因：这里曾用 branchName ?? "HEAD"，GitBranchSwitcher 用 resolveGitBranchTriggerLabel；
               // 游离 HEAD 时一个显示"HEAD"、一个显示"游离 HEAD"，勾选 worktree 时胶囊文字和宽度跳变（WT-34）。
@@ -1696,6 +1702,13 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     updateState?.kind === "update-available" ||
     updateState?.kind === "download-progress" ||
     updateState?.kind === "update-downloaded";
+  // 侧栏收起时左上角浮层盖在内容区顶栏上；完整视图 tab 栏和自动化/插件市场顶栏共用同一份留白。
+  const topOverlayLeadingInsetClassName = resolveTopOverlayLeadingPaddingClass({
+    isSidebarVisible,
+    isMacDesktop,
+    isMacFullscreen,
+    hasUpdateReady: hasUpdateStatusButton,
+  });
   const renderSidePanePanel = () => (
     <AnimatedSidePanePanel
       services={services}
@@ -1731,12 +1744,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
           ? {
               surface: activeFullView.surface,
               conversationTitle: fullViewConversationTitle,
-              leadingInsetClassName: resolveTopOverlayLeadingPaddingClass({
-                isSidebarVisible,
-                isMacDesktop,
-                isMacFullscreen,
-                hasUpdateReady: hasUpdateStatusButton,
-              }),
+              leadingInsetClassName: topOverlayLeadingInsetClassName,
               onSelectSurface: fullViewController.setSurface,
             }
           : null
@@ -2036,6 +2044,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                           className="border-b"
                         >
                           <WorkspaceHeader
+                            onOpenCodeViewer={handleOpenCodeViewer}
                             reserveWindowControls={!isSidePaneVisible}
                             variant={activeTaskId === null ? "draft" : "task"}
                             draftDropTargetController={
@@ -2099,6 +2108,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                           >
                             <AutomationsMainBreadcrumbFrame
                               isDesktop={Boolean(isDesktop)}
+                              leadingInsetClassName={topOverlayLeadingInsetClassName}
+                              showWindowControls={usesInlineWindowControls}
                               sectionLabel={intl.formatMessage({
                                 id: "settings.automations.title",
                               })}
@@ -2151,6 +2162,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                           <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
                             <AutomationsMainBreadcrumbFrame
                               isDesktop={Boolean(isDesktop)}
+                              leadingInsetClassName={topOverlayLeadingInsetClassName}
+                              showWindowControls={usesInlineWindowControls}
                               sectionLabel={intl.formatMessage({
                                 id: "workspace.openPluginsSettings",
                               })}
@@ -2243,6 +2256,9 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                                   onOpenPlanDetail={handleOpenPlanDetail}
                                   onOpenWorkflowRun={handleOpenWorkflowRun}
                                   onOpenWorkflowArtifact={handleOpenWorkflowArtifact}
+                                  // 附件预览只在有右侧面板的布局下发；手机远控移动壳（V4ChatPane）
+                                  // 不传，附件继续走弹窗（docs/ui/chat-file-attachments.md）。
+                                  onOpenAttachmentPreview={handleOpenAttachmentPreview}
                                   onOpenWorkflowRunDirectory={handleOpenWorkflowRunDirectory}
                                   onOpenWorkflowActorSession={handleOpenWorkflowActorSession}
                                   onOpenWorkflowWorkspace={handleOpenWorkflowWorkspace}

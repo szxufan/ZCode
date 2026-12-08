@@ -23,6 +23,7 @@ import {
   getReadInputValidationFailure,
   isCoreError,
   isFileSystemPortError,
+  isPdfPath,
   type ReadInput,
   type ReadImageOutput,
   type ReadVideoOutput,
@@ -56,7 +57,6 @@ import {
 import {
   formatReadPdfOutput,
   formatReadPdfPagesOutput,
-  isPdfPath,
   READ_PDF_TOOL_TIMEOUT_MS,
   readPdfFile,
   resolveReadInputSchema,

@@ -127,7 +127,7 @@ export function FileManagerPane({
           <div className="flex shrink-0 items-center border-l border-border px-1.5">
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon-md"
               onClick={toggleNavigation}
               aria-label={navigationLabel}
               title={navigationLabel}

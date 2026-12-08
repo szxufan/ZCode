@@ -92,6 +92,7 @@ web-remote-replayable restore
 
 ## Interaction
 
+- 基础 `HoverCard` 不再默认叠加 `ring-1 ring-foreground/10`；导航预览保留自身的 `border border-popover-border` 和阴影。
 - Hover 或键盘 focus 横条时显示 `HoverCard`：第一段是该条用户 query，第二段是
   所属 product turn 的 assistant text 前几段；没有终态正文时显示运行中/空结果文案。
 - 点击时若 row 已挂载，直接按 `rowId` 对齐；服务端目录项尚未加载 rows 时，先调用
@@ -107,6 +108,8 @@ web-remote-replayable restore
 - rail 使用固定行高虚拟滚动，只渲染可视项与少量 overscan；timeline active query 变化时，
   rail 用 public virtualizer API 把对应目录项滚入自身 viewport。
 - 只动画 transform、opacity、color 或 height，并支持 `motion-reduce:transition-none`。
+
+横条基础宽度为 `w-2`（8px）；hover/focus 山峰保留原有宽度，峰值 24px、相邻两级 20.4px 和 15px，点击热区仍为 24px。
 
 ### 横条入场（2026-11-02）
 
@@ -128,7 +131,7 @@ web-remote-replayable restore
 ## Layout
 
 - rail 固定在 timeline viewport 内左侧，使用紧凑等距纵向 stack；条间距不随消息高度变化。
-- rail 在 `conversation < 864px` 时使用 `visibility + opacity + translateX` 隐藏，达到 `864px` 后淡入并滑回原位；过渡必须支持 `prefers-reduced-motion`。隐藏时 Markdown 表格不得继续预留 rail 的 `48px` 左侧占位。
+- rail 在 `conversation < 800px` 时使用 `visibility + opacity + translateX` 隐藏，达到 `800px` 后淡入并滑回原位；过渡必须支持 `prefers-reduced-motion`。隐藏时 Markdown 表格不得继续预留 rail 的 `48px` 左侧占位。
 - rail 的完整交互区宽度保持 `48px`；React 不测量主输入列和 timeline 的几何距离，也不通过
   `ResizeObserver` 决定 rail 外壳挂载；ResizeObserver 只提供轻量目录分页与目录观察的容器资格，不参与布局。
 - rail 的 stack 在所属 `ConversationTimeline` 容器内垂直居中。分屏时每个 pane 使用自己的
