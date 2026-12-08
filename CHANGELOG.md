@@ -1,5 +1,24 @@
 # Changelog
 
+## [4.3.0](https://github.com/szxufan/ZCode/compare/v4.2.1...v4.3.0) (2026-12-08)
+
+### Features
+
+* **tool:** edit/write 免读豁免回传改动区域与写入全文 ([bd9e7a1](https://github.com/szxufan/ZCode/commit/bd9e7a1fca1f2ec26443ef9a766e527c44483c4e))
+  * Edit 跳过门禁后回传改动区域 excerpt，Write 回传写入全文
+  * partial view 已过期仍拒绝，保持 stale 防护
+  * 输出契约新增 readStateBypassed / excerpt 字段
+
+
+### Bug Fixes
+
+* **preview:** 就地编辑深色主题黑字黑底，色板不再从 body 推导 ([d3c90aa](https://github.com/szxufan/ZCode/commit/d3c90aa8f9b1bb18b413e797bda5d386e6100c6f))
+
+
+### Chores
+
+* sync ZCode source v4.2.0 ([82a618d](https://github.com/szxufan/ZCode/commit/82a618d43999f50b22115cfba5d602ec2c6b9e8b))
+
 ## [4.2.1](https://github.com/szxufan/ZCode/compare/v4.2.0...v4.2.1) (2026-12-02)
 
 ### Bug Fixes
