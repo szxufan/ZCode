@@ -40,6 +40,8 @@ import { resolveWorkspacePath } from "../path-policy.js";
 import { formatFileSize } from "./read-pdf.js";
 import {
   findLatestReadFileState,
+  isReadGateBypassed,
+  isReadStateExemptPath,
   normalizeReadFileStateMtimeMs,
   readFileStateContentMatches,
   requestedPathField,
@@ -56,7 +58,7 @@ import {
 const EDIT_PROVIDER_DESCRIPTION = [
   "Performs exact string replacement in a file.",
   "",
-  "- You must Read the file in this conversation before editing, or the call will fail.",
+  "- Code files must be Read in this conversation before editing, or the call will fail. Documentation and configuration files (Markdown, plain text, JSON/YAML/TOML, dotfiles such as .gitignore) do not require a prior Read; the edited region is returned so you can verify it.",
   "- `old_string` must match the file exactly, including indentation, and be unique — the edit fails otherwise. Strip the Read line prefix (line number + tab) before matching.",
   "- `replace_all: true` replaces every occurrence instead.",
 ].join("\n");
@@ -78,6 +80,24 @@ const EDIT_ESCAPE_NOTE =
   "\n(note: Edit also tried swapping \\uXXXX escapes and their characters; neither form matched, so the mismatch is likely elsewhere in old_string. Re-read the file and copy the exact surrounding text.)";
 const UNICODE_ESCAPE_PATTERN = /\\u[0-9a-fA-F]{4}/u;
 
+const EXCERPT_CONTEXT_LINES = 3;
+const EXCERPT_MAX_LINES = 40;
+
+/** Edit 免读成功后回传 newString 及其前后各若干行，供模型核对落点是否正确。 */
+function buildEditExcerpt(newContent: string, newString: string): string | undefined {
+  if (!newString) return undefined;
+  const matchIndex = newContent.indexOf(newString);
+  if (matchIndex === -1) return undefined;
+
+  const lines = newContent.split("\n");
+  const matchLineIndex = newContent.slice(0, matchIndex).split("\n").length - 1;
+  const newStringLineCount = newString.split("\n").length;
+  const start = Math.max(0, matchLineIndex - EXCERPT_CONTEXT_LINES);
+  const end = Math.min(lines.length, matchLineIndex + newStringLineCount + EXCERPT_CONTEXT_LINES);
+
+  return lines.slice(start, end).slice(0, EXCERPT_MAX_LINES).join("\n");
+}
+
 function formatEditModelContent(output: unknown): string {
   const filePath =
     isRecord(output) && typeof output.filePath === "string" ? output.filePath : "the file";
@@ -86,13 +106,20 @@ function formatEditModelContent(output: unknown): string {
   const modifiedNote = userModified
     ? ".  The user modified your proposed changes before accepting them. "
     : "";
-  const freshnessSuffix = userModified ? "" : EDIT_FRESHNESS_SUFFIX;
+  const excerpt =
+    isRecord(output) && typeof output.excerpt === "string" && output.excerpt.length > 0
+      ? output.excerpt
+      : undefined;
+  const freshnessSuffix = userModified || excerpt ? "" : EDIT_FRESHNESS_SUFFIX;
 
-  if (replaceAll) {
-    return `The file ${filePath} has been updated${modifiedNote}. All occurrences were successfully replaced.${freshnessSuffix}`;
-  }
+  const confirmation = replaceAll
+    ? `The file ${filePath} has been updated${modifiedNote}. All occurrences were successfully replaced.${freshnessSuffix}`
+    : `The file ${filePath} has been updated successfully${modifiedNote}.${freshnessSuffix}`;
 
-  return `The file ${filePath} has been updated successfully${modifiedNote}.${freshnessSuffix}`;
+  if (!excerpt) return confirmation;
+
+  // 免读 Edit 时模型没看过原内容，回传改动区域及其上下文核对匹配落点（03-edit.md「免读豁免」）。
+  return `${confirmation}\n\nThis file was not fully read in this session, so the edited region is included for verification:\n\n${excerpt}`;
 }
 
 export const editHandler: ToolHandler = async (input, context) => {
@@ -138,6 +165,10 @@ export const editHandler: ToolHandler = async (input, context) => {
     workingDirectory: context.workingDirectory,
     workspaceRoot: context.workspaceRoot,
   });
+
+  // 文档/配置文件免读：判定只看路径，写入后仍照常记录 read-state。
+  const readStateExempt = isReadStateExemptPath(filePath, context.memoryRoot);
+  const readStateBypassed = isReadGateBypassed(context.readFileState, filePath, readStateExempt);
 
   const stat = await statEditableFile(filePath, context);
   if (!stat) {
@@ -202,7 +233,12 @@ export const editHandler: ToolHandler = async (input, context) => {
         "Cannot create new file - file already exists.",
       );
     }
-    const readStateFailure = getEditableReadStateFailure(filePath, read, context.readFileState);
+    const readStateFailure = getEditableReadStateFailure(
+      filePath,
+      read,
+      context.readFileState,
+      readStateExempt,
+    );
     if (readStateFailure) return readStateFailure;
     return writeEditResult({
       context,
@@ -214,6 +250,7 @@ export const editHandler: ToolHandler = async (input, context) => {
       newContent: requestedNewString,
       read,
       replaceAll: replace_all,
+      readStateBypassed,
       fsReadMs,
       patchMatchMs: 0,
       matchAttempts: 0,
@@ -224,7 +261,12 @@ export const editHandler: ToolHandler = async (input, context) => {
     return editFailure(EditErrorCode.NOTEBOOK_FILE, EDIT_NOTEBOOK_MESSAGE);
   }
 
-  const readStateFailure = getEditableReadStateFailure(filePath, read, context.readFileState);
+  const readStateFailure = getEditableReadStateFailure(
+    filePath,
+    read,
+    context.readFileState,
+    readStateExempt,
+  );
   if (readStateFailure) return readStateFailure;
 
   const patchMatchStartedAt = Date.now();
@@ -273,6 +315,7 @@ export const editHandler: ToolHandler = async (input, context) => {
     newContent,
     read,
     replaceAll: replace_all,
+    readStateBypassed,
     matchStrategy: match.strategy,
     matchCandidateCount: match.candidateCount,
     fsReadMs,
@@ -452,12 +495,26 @@ function getEditableReadStateFailure(
   filePath: string,
   currentRead: FileSystemReadTextResult,
   readFileState: ReadFileStateMap | undefined,
+  readStateExempt = false,
 ): ToolHandlerFailure | undefined {
   if (!readFileState) return undefined;
 
   const lastRead = findLatestReadFileState(readFileState, filePath);
-  if (!lastRead || lastRead.isPartialView) {
-    return editFailure(EditErrorCode.FILE_NOT_READ, EDIT_NOT_READ_MESSAGE);
+  if (!lastRead) {
+    // 文档/配置文件免读：没有读取记录时直接编辑，由 formatModelContent 回传改动区域供模型核对。
+    return readStateExempt
+      ? undefined
+      : editFailure(EditErrorCode.FILE_NOT_READ, EDIT_NOT_READ_MESSAGE);
+  }
+
+  // 免读豁免下 partial 视图不再阻断，但文件已变化时仍走 stale，避免覆盖读取后别人的修改。
+  if (lastRead.isPartialView) {
+    if (!readStateExempt) {
+      return editFailure(EditErrorCode.FILE_NOT_READ, EDIT_NOT_READ_MESSAGE);
+    }
+    return hasReadStateChanged(lastRead, currentRead)
+      ? editFailure(EditErrorCode.STALE_FILE, EDIT_STALE_MESSAGE)
+      : undefined;
   }
 
   if (!hasReadStateChanged(lastRead, currentRead)) return undefined;
@@ -509,6 +566,7 @@ async function writeEditResult(input: {
   newContent: string;
   read?: FileSystemReadTextResult;
   replaceAll: boolean;
+  readStateBypassed?: boolean;
   fsReadMs: number;
   patchMatchMs: number;
   matchAttempts: number;
@@ -576,6 +634,10 @@ async function writeEditResult(input: {
   });
   // perf 里 totalBytes/maxFileBytes 语义相同，缓存结果避免大文件编辑时重复扫描新内容。
   const newContentBytes = fileByteCount(contentToWrite);
+  const readStateBypassed = input.readStateBypassed === true;
+  const excerpt = readStateBypassed
+    ? buildEditExcerpt(contentToWrite, input.actualNewString)
+    : undefined;
 
   return attachToolExecutionTelemetry(
     {
@@ -586,6 +648,8 @@ async function writeEditResult(input: {
       structuredPatch,
       userModified: false,
       replaceAll: input.replaceAll,
+      ...(readStateBypassed ? { readStateBypassed: true } : {}),
+      ...(excerpt === undefined ? {} : { excerpt }),
       matchStrategy: input.matchStrategy,
       matchCandidateCount: input.matchCandidateCount,
     } satisfies EditOutput,

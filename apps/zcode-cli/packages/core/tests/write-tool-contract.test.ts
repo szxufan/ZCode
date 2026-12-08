@@ -24,7 +24,11 @@ import {
 import { PermissionService, defaultPermissionConfig } from "../src/permission/service.js";
 import { createToolExecutor } from "../src/tool/executor.js";
 import { writeHandler, writeToolEntry } from "../src/tool/handlers/write.js";
-import { createReadFileStatePathKey } from "../src/tool/read-file-state.js";
+import {
+  createReadFileStatePathKey,
+  isReadGateBypassed,
+  isReadStateExemptPath,
+} from "../src/tool/read-file-state.js";
 import { createToolRegistry } from "../src/tool/registry.js";
 import type { ReadFileStateMap, ToolExecutionContext } from "../src/tool/types.js";
 
@@ -271,7 +275,7 @@ describe("Write model-result harness", () => {
   });
 
   it("rejects writes from a token-truncated partial view", async () => {
-    const file = join(tmpDir, "partial-view-write.txt");
+    const file = join(tmpDir, "partial-view-write.ts");
     const fs = createMemoryFileSystem({
       [file]: "full content\n",
     });
@@ -294,6 +298,110 @@ describe("Write model-result harness", () => {
       errorCode: 2,
       message: WRITE_NOT_READ_MESSAGE,
     });
+  });
+
+  // 文档/配置文件免读：没有读取记录时直接写入，并把写入后的内容回传模型自查（02-write.md「免读豁免」）。
+  it("writes an unread documentation file and returns the written content", async () => {
+    const file = join(tmpDir, "notes.md");
+    const fs = createMemoryFileSystem({ [file]: "# old\n" });
+
+    const { output, modelContent } = await writeForModel(
+      { file_path: file, content: "# new\n" },
+      contextWith(fs),
+    );
+
+    expect(output).toMatchObject({ type: "update", readStateBypassed: true });
+    expect(fs.files.get(file)).toBe("# new\n");
+    const text = asModelText(modelContent);
+    expect(text).toContain("has been updated successfully");
+    expect(text).toContain("content now on disk is included for verification");
+    expect(text).toContain("# new");
+  });
+
+  it("writes an unread dotfile config without requiring a prior read", async () => {
+    const file = join(tmpDir, ".gitignore");
+    const fs = createMemoryFileSystem({ [file]: "old-ignore\n" });
+
+    const { output } = await writeForModel(
+      { file_path: file, content: "node_modules\n" },
+      contextWith(fs),
+    );
+
+    expect(output).toMatchObject({ type: "update", readStateBypassed: true });
+    expect(fs.files.get(file)).toBe("node_modules\n");
+  });
+
+  it("keeps lock files behind the read gate despite their JSON/YAML extension", async () => {
+    const file = join(tmpDir, "package-lock.json");
+    const fs = createMemoryFileSystem({ [file]: "{}\n" });
+
+    await expect(
+      writeHandler({ file_path: file, content: "{\"lockfileVersion\":3}\n" }, contextWith(fs)),
+    ).resolves.toEqual({ result: false, errorCode: 2, message: WRITE_NOT_READ_MESSAGE });
+  });
+
+  it("still rejects an exempt file that changed after being read", async () => {
+    const file = join(tmpDir, "stale-notes.md");
+    const fs = createMemoryFileSystem({ [file]: "before\n" });
+    const context = contextWith(fs, { readFileState: createReadFileState(file, "before\n") });
+    fs.files.set(file, "changed elsewhere\n");
+
+    await expect(
+      writeHandler({ file_path: file, content: "replacement\n" }, context),
+    ).resolves.toEqual({ result: false, errorCode: 3, message: WRITE_STALE_MESSAGE });
+  });
+
+  // 豁免路径 + 未变化的 partial view：不再报 NOT_READ，直接写入并回传全文（02-write.md「免读豁免」）。
+  it("writes an exempt file from an unchanged partial view", async () => {
+    const file = join(tmpDir, "partial-view-notes.md");
+    const fs = createMemoryFileSystem({ [file]: "full content\n" });
+
+    const { output, modelContent } = await writeForModel(
+      { file_path: file, content: "replacement\n" },
+      contextWith(fs, {
+        readFileState: createReadFileState(file, "full", {
+          isPartialView: true,
+          revisionContent: "full content\n",
+        }),
+      }),
+    );
+
+    expect(output).toMatchObject({ type: "update", readStateBypassed: true });
+    expect(fs.files.get(file)).toBe("replacement\n");
+    expect(asModelText(modelContent)).toContain("replacement");
+  });
+
+  it("still rejects an exempt file whose partial view went stale", async () => {
+    const file = join(tmpDir, "stale-partial-notes.md");
+    const fs = createMemoryFileSystem({ [file]: "full content\n" });
+    const context = contextWith(fs, {
+      readFileState: createReadFileState(file, "full", {
+        isPartialView: true,
+        revisionContent: "full content\n",
+      }),
+    });
+    fs.files.set(file, "changed elsewhere\n");
+
+    await expect(
+      writeHandler({ file_path: file, content: "replacement\n" }, context),
+    ).resolves.toEqual({ result: false, errorCode: 3, message: WRITE_STALE_MESSAGE });
+  });
+
+  it("truncates the returned content for a large exempt overwrite", async () => {
+    const file = join(tmpDir, "large-notes.md");
+    const fs = createMemoryFileSystem({ [file]: "old\n" });
+    const content = Array.from({ length: 500 }, (_, index) => `line ${index}`).join("\n");
+
+    const { output, modelContent } = await writeForModel(
+      { file_path: file, content },
+      contextWith(fs),
+    );
+
+    expect(output).toMatchObject({ type: "update", readStateBypassed: true });
+    const text = asModelText(modelContent);
+    expect(text).toContain("truncated: showing first 400 of 500 lines");
+    expect(text).not.toContain("line 499");
+    expect(text).not.toContain("no need to Read it back");
   });
 
   // 截断注入的 MEMORY.md 也用“没读过”：Edit 同样要求先完整读过，不能提示“改用 Edit”（02-write.md）。
@@ -320,7 +428,7 @@ describe("Write model-result harness", () => {
   });
 
   it("wraps an unread-file failure for the model and keeps the raw message for the UI", async () => {
-    const file = join(tmpDir, "unread-executor.txt");
+    const file = join(tmpDir, "unread-executor.ts");
     const fs = createMemoryFileSystem({
       [file]: "existing",
     });
@@ -530,7 +638,7 @@ describeWriteStrictContract("Write strict model-result contract", () => {
   });
 
   it("requires an existing file to be read before writing", async () => {
-    const file = join(tmpDir, "unread.txt");
+    const file = join(tmpDir, "unread.ts");
     const fs = createMemoryFileSystem({
       [file]: "existing",
     });
@@ -920,3 +1028,64 @@ function revisionFor(path: string, content: string, mtimeMs = 1): FileSystemRevi
     sizeBytes: Buffer.byteLength(content, "utf8"),
   };
 }
+
+describe("read-state exempt paths", () => {
+  it("treats documentation and config extensions as exempt, case-insensitively", () => {
+    expect(isReadStateExemptPath("C:/repo/docs/guide.md")).toBe(true);
+    expect(isReadStateExemptPath("C:/repo/config.TOML")).toBe(true);
+    expect(isReadStateExemptPath("C:/repo/data/table.csv")).toBe(true);
+    expect(isReadStateExemptPath("/repo/settings.yaml")).toBe(true);
+  });
+
+  it("treats dotfiles and dotfile-style env files as exempt", () => {
+    expect(isReadStateExemptPath("C:/repo/.gitignore")).toBe(true);
+    expect(isReadStateExemptPath("C:/repo/.dockerignore")).toBe(true);
+    expect(isReadStateExemptPath("C:/repo/.env")).toBe(true);
+    expect(isReadStateExemptPath("C:/repo/.env.local")).toBe(true);
+  });
+
+  it("treats extensionless documentation files as exempt", () => {
+    expect(isReadStateExemptPath("C:/repo/README")).toBe(true);
+    expect(isReadStateExemptPath("C:/repo/CHANGELOG")).toBe(true);
+  });
+
+  it("keeps code files behind the read gate", () => {
+    expect(isReadStateExemptPath("C:/repo/src/index.ts")).toBe(false);
+    expect(isReadStateExemptPath("C:/repo/scripts/build.mjs")).toBe(false);
+    expect(isReadStateExemptPath("C:/repo/main.py")).toBe(false);
+    expect(isReadStateExemptPath("C:/repo/notebook.ipynb")).toBe(false);
+  });
+
+  it("keeps lock files behind the read gate despite matching extensions", () => {
+    expect(isReadStateExemptPath("C:/repo/package-lock.json")).toBe(false);
+    expect(isReadStateExemptPath("C:/repo/pnpm-lock.yaml")).toBe(false);
+    expect(isReadStateExemptPath("C:/repo/yarn.lock")).toBe(false);
+  });
+
+  it("keeps MEMORY.md and files under memoryRoot behind the read gate", () => {
+    expect(isReadStateExemptPath("C:/repo/MEMORY.md")).toBe(false);
+    expect(isReadStateExemptPath("C:/repo/.zcode/memory/notes.md", "C:/repo/.zcode/memory")).toBe(
+      false,
+    );
+    expect(isReadStateExemptPath("C:/repo/docs/notes.md", "C:/repo/.zcode/memory")).toBe(true);
+  });
+
+  it("bypasses the gate only for exempt paths without a full read state", () => {
+    expect(isReadGateBypassed(undefined, "C:/repo/src/index.ts", false)).toBe(false);
+    expect(isReadGateBypassed(new Map(), "C:/repo/docs/guide.md", true)).toBe(true);
+
+    const filePath = "C:/repo/docs/guide.md";
+    const readFileState: ReadFileStateMap = new Map([
+      [
+        createReadFileStatePathKey(filePath),
+        {
+          path: filePath,
+          content: "# guide",
+          isPartialView: true,
+          readAt: new Date(),
+        },
+      ],
+    ]);
+    expect(isReadGateBypassed(readFileState, filePath, true)).toBe(true);
+  });
+});

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import {
   createFileSystemError,
+  modelMessageContentToText,
   type FileSystemLineEndings,
   type FileSystemPort,
   type FileSystemReadTextRangeResult,
@@ -420,7 +421,7 @@ describe("Edit tool contract", () => {
   });
 
   it("requires existing nonempty files to be read before editing", async () => {
-    const file = join(tmpDir, "unread.txt");
+    const file = join(tmpDir, "unread.ts");
     const fs = createMemoryFileSystem({ [file]: "old content" });
 
     await expect(
@@ -435,8 +436,61 @@ describe("Edit tool contract", () => {
     });
   });
 
+  // 文档/配置文件免读：直接编辑，并回传改动区域及上下文（03-edit.md「免读豁免」）。
+  it("edits an unread documentation file and returns the edited region", async () => {
+    const file = join(tmpDir, "guide.md");
+    const fs = createMemoryFileSystem({ [file]: "# title\n\nold line\n\nfooter\n" });
+
+    const result = await editHandler(
+      { file_path: file, old_string: "old line", new_string: "new line" },
+      contextWith(fs, { readFileState: new Map() }),
+    );
+
+    expect(result).toMatchObject({ readStateBypassed: true });
+    expect(fs.files.get(file)).toBe("# title\n\nnew line\n\nfooter\n");
+    const text = asModelText(result);
+    expect(text).toContain("has been updated successfully");
+    expect(text).toContain("edited region is included for verification");
+    expect(text).toContain("# title");
+    expect(text).toContain("new line");
+    expect(text).toContain("footer");
+    expect(text).not.toContain("no need to Read it back");
+  });
+
+  it("edits an unread dotfile config with replace_all", async () => {
+    const file = join(tmpDir, ".gitignore");
+    const fs = createMemoryFileSystem({ [file]: "dist/\ncoverage/\ndist/\n" });
+
+    const result = await editHandler(
+      { file_path: file, old_string: "dist/", new_string: "build/", replace_all: true },
+      contextWith(fs, { readFileState: new Map() }),
+    );
+
+    expect(result).toMatchObject({ readStateBypassed: true, replaceAll: true });
+    expect(fs.files.get(file)).toBe("build/\ncoverage/\nbuild/\n");
+    expect(asModelText(result)).toContain("All occurrences were successfully replaced");
+  });
+
+  it("still rejects an exempt file that changed after being read", async () => {
+    const file = join(tmpDir, "stale-guide.md");
+    const fs = createMemoryFileSystem({ [file]: "old line\n" });
+    const context = contextWith(fs, {
+      readFileState: createReadFileState(file, "old line\n"),
+    });
+    fs.files.set(file, "old line\nchanged elsewhere\n");
+    fs.touch(file);
+
+    await expect(
+      editHandler({ file_path: file, old_string: "old line", new_string: "new line" }, context),
+    ).resolves.toMatchObject({
+      result: false,
+      errorCode: 7,
+      message: "File has been modified since read, either by the user or by a linter. Read it again before attempting to write it.",
+    });
+  });
+
   it("rejects token-truncated partial views even when the file is unchanged", async () => {
-    const file = join(tmpDir, "partial-view.txt");
+    const file = join(tmpDir, "partial-view.ts");
     const fs = createMemoryFileSystem({ [file]: "line one\nline two\n" });
     const context = contextWith(fs, {
       readFileState: createReadFileState(file, "line one", {
@@ -452,6 +506,49 @@ describe("Edit tool contract", () => {
       result: false,
       errorCode: 6,
       message: "File has not been read yet. Read it first before writing to it.",
+    });
+  });
+
+  // 豁免路径 + 未变化的 partial view：不再报 NOT_READ，直接编辑并回传改动区域（03-edit.md「免读豁免」）。
+  it("edits an exempt file from an unchanged partial view", async () => {
+    const file = join(tmpDir, "partial-view-guide.md");
+    const fs = createMemoryFileSystem({ [file]: "line one\nline two\n" });
+    const context = contextWith(fs, {
+      readFileState: createReadFileState(file, "line one", {
+        isPartialView: true,
+        limit: 1,
+        revisionContent: "line one\nline two\n",
+      }),
+    });
+
+    const result = await editHandler(
+      { file_path: file, old_string: "line two", new_string: "line 2" },
+      context,
+    );
+
+    expect(result).toMatchObject({ readStateBypassed: true });
+    expect(fs.files.get(file)).toBe("line one\nline 2\n");
+    expect(asModelText(result)).toContain("line 2");
+  });
+
+  it("still rejects an exempt file whose partial view went stale", async () => {
+    const file = join(tmpDir, "stale-partial-guide.md");
+    const fs = createMemoryFileSystem({ [file]: "line one\nline two\n" });
+    const context = contextWith(fs, {
+      readFileState: createReadFileState(file, "line one", {
+        isPartialView: true,
+        revisionContent: "line one\nline two\n",
+      }),
+    });
+    fs.files.set(file, "line one\nchanged elsewhere\n");
+    fs.touch(file);
+
+    await expect(
+      editHandler({ file_path: file, old_string: "line two", new_string: "line 2" }, context),
+    ).resolves.toMatchObject({
+      result: false,
+      errorCode: 7,
+      message: "File has been modified since read, either by the user or by a linter. Read it again before attempting to write it.",
     });
   });
 
@@ -870,6 +967,14 @@ function contextWith(
     sessionId: "sess_test",
     turnId: "turn_test",
   };
+}
+
+function asModelText(output: unknown): string {
+  const modelContent = editToolEntry.formatModelContent?.(output);
+  if (modelContent === undefined) {
+    throw new Error("Edit tool is missing formatModelContent");
+  }
+  return modelMessageContentToText(modelContent);
 }
 
 function createReadFileState(

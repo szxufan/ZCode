@@ -17,7 +17,7 @@
 
 - `Write` 是完整内容写入，不是 patch。
 - 运行时会把 `file_path` 统一规范化为绝对路径；相对路径基于 session cwd，不能隐式使用 adapter 的宿主进程 cwd。
-- 修改已有文件前必须先 `Read`。
+- 修改已有代码文件前必须先 `Read`；文档/配置文件按「非代码文件免读豁免」直接写入。
 - 修改已有文件时优先建议使用 `Edit`，因为 `Edit` 只传 diff 语义。
 - 覆盖已有文本文件时，`Write` 必须复用 `FileSystemPort.readTextFile` 返回的原始 `encoding` 和 `lineEndings` metadata，优先保留 GB2312 / GBK / GB18030 等 legacy 编码；新建文件默认 UTF-8。
 - 如果完整写入内容包含原编码无法表示的字符，filesystem adapter 必须失败并保留原文件，不允许静默替换为 `?` 或写坏 bytes。
@@ -35,13 +35,14 @@
 | `structuredPatch` | `Hunk[]` | 展示用 diff hunk |
 | `originalFile` | `string | null` | 原始内容，新文件为 `null` |
 | `gitDiff` | optional object | 远程场景可附带 git diff |
+| `readStateBypassed` | optional `boolean` | 本次因非代码文件免读豁免跳过读前门禁 |
 
 模型可见结果是短文本：
 
 - 新建：文件已创建。
 - 更新：文件已更新。
 
-完整内容和 diff 留给 UI、审计和 artifact，不直接塞进模型响应。
+完整内容和 diff 留给 UI、审计和 artifact，不直接塞进模型响应；唯一例外是免读豁免写入，模型可见结果会附带写入后的正文（见下节）。
 
 当前最小实现要求：
 
@@ -59,7 +60,7 @@
 3. 定位父目录。
 4. 对内容做 secret 检查，特别是 team memory 文件。
 5. 检查 edit deny 规则。
-6. 如果文件已存在，要求此前完整读取过该文件。
+6. 如果文件已存在，要求此前完整读取过该文件；文档/配置文件走免读豁免。
 7. 通过 mtime 和读缓存防止 stale write。
 8. 创建父目录。
 9. 可选记录 file history，用于撤销或审计。
@@ -107,7 +108,7 @@ App 显示不带标签的原文。检查都在 handler 里、权限之后，时�
 
 | 条件 | errorCode | 文字 |
 | --- | --- | --- |
-| 已有文件没读过；或最近一次视图是部分视图（Read 只返回了一页、压缩补回时只给了引用、截断后注入上下文的 MEMORY.md） | 2 | `File has not been read yet. Read it first before writing to it.` |
+| 已有代码文件没读过；或最近一次视图是部分视图（Read 只返回了一页、压缩补回时只给了引用、截断后注入上下文的 MEMORY.md）；非代码文件不在豁免范围 | 2 | `File has not been read yet. Read it first before writing to it.` |
 | 读后被改过 | 3 | `File has been modified since read, either by the user or by a linter. Read it again before attempting to write it.` |
 | 目标是目录 | 17 | `<file_path> is a directory, not a file. To create a file inside it, include the file name in file_path.` |
 | 目标存在但不是普通文件 | 18 | `<file_path> exists but is not a regular file (a device, FIFO or socket). Write only creates or overwrites regular files.` |
@@ -118,6 +119,43 @@ App 显示不带标签的原文。检查都在 handler 里、权限之后，时�
 模型看不出是 `file_path` 写错了。已有文件的编码读不出来时仍抛文件系统错误，文字不变。
 
 修复原因：这些失败原来都是抛出的异常，不带 `<tool_use_error>`；Edit 的同类失败一直带标签，两个工具不一致。
+
+### 非代码文件免读豁免（2026-12）
+
+文档和配置文件没有代码语义，盲写风险远低于源码；强制先 `Read` 只会让模型为一个 `.md` 或 `.gitignore`
+多跑一次调用。因此 `Write`（以及 `Edit`，见 03-edit.md）对以下路径跳过「必须先 Read」判断，写入成功后
+把写入后的正文回传模型自查：
+
+豁免范围（按 `basename` / 扩展名匹配，大小写不敏感）：
+
+- 扩展名：`.md .markdown .mdx .rst .adoc .asciidoc .org .txt .csv .tsv .json .jsonc .json5 .yaml .yml .toml .ini .cfg .conf .properties`。
+- dotfile：`.gitignore .gitattributes .gitmodules .gitkeep .editorconfig .npmignore .npmrc .nvmrc .yarnrc .prettierrc .prettierignore .eslintrc .eslintignore .babelrc .stylelintrc .dockerignore`，以及 `.env` / `.env.*`。
+- 无扩展名文档：`README LICENSE COPYING NOTICE AUTHORS CHANGELOG CONTRIBUTING`。
+
+不豁免：
+
+- 无完整视图的 `MEMORY.md`，以及 `memoryRoot` 下的任何文件：截断注入时只看到部分条目，盲写会丢掉没看到的内容。
+- 锁文件：`package-lock.json npm-shrinkwrap.json pnpm-lock.yaml yarn.lock bun.lock bun.lockb Cargo.lock Gemfile.lock poetry.lock uv.lock composer.lock`。
+  扩展名虽然是 JSON/YAML，但内容由包管理器生成。
+- 其它代码文件与 `.ipynb`：保持原有读前门禁。
+
+判定与回传规则：
+
+- 豁免路径且没有 read-state 记录：直接写入。
+- 豁免路径且最近一次是 partial view：内容未变化时直接写入；`mtime` / 大小已变化时仍返回 `STALE_FILE`（errorCode 3），不放宽读后改动保护。
+- 有完整读取记录时行为不变（正常写成功、stale 仍拦截），模型可见文本也不追加正文。
+- 免读写入的模型可见文本在原有确认句后追加：
+
+  ```text
+  This file was not fully read in this session, so the content now on disk is included for verification:
+
+  <写入后的正文>
+  ```
+
+  正文超过 400 行或 20,000 字符时截断，并追加
+  `… (truncated: showing first N of M lines; read the file to see the rest)`；此时不再附加
+  `no need to Read it back` 后缀。
+- 写入成功后 read-state 仍按新内容和 revision 更新，后续 `Edit` 可直接写入。
 
 ## ZCode 设计结论
 

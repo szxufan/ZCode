@@ -59,11 +59,13 @@ same-runtime 读取语义：
   还没有记录时补一条。查找只取这一条。
 - `isPartialView` 表示模型看到的内容不完整或被工具截断，例如 token cap 截断。
 - 显式 `offset` / `limit` 是 range view，不自动等价于 `isPartialView`。
-- `Write` / `Edit` 修改既有文件前必须找到同文件最新 read-state，并拒绝
-  `isPartialView`。
+- `Write` / `Edit` 修改既有代码文件前必须找到同文件最新 read-state，并拒绝
+  `isPartialView`。文档/配置文件走免读豁免（见 02-write.md / 03-edit.md），
+  没有记录或只有 partial view 时不再拒绝；partial view 且文件已变化仍按 stale 拒绝。
 - stale fallback 只有 strict full read 可以在 mtime 前进但内容相同的情况下放行；range
   read 遇到 mtime 前进必须要求重新读取。带正文的记录直接比较正文；冷恢复或 rewind 从新快照重建的
   记录没有正文，比较当前内容的 sha256 与 `contentSha256`，结果与比较正文相同。
+- 免读豁免只影响写入前判断：写入成功后仍照常覆盖同一文件的 read-state，并落盘快照。
 
 ## Compaction 之后
 

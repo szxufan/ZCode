@@ -9,13 +9,17 @@ Edit 工具的 provider-visible `tool_result` 是模型判断编辑是否生效�
 ## 行为
 
 - 成功 Edit 的模型可见文本需要带 freshness suffix：
-  ` (file state is current in your context — no need to Read it back)`。
+  ` (file state is current in your context — no need to Read it back)`；
+  免读豁免编辑例外：结果改为附带改动区域，不再带该 suffix。
 - Edit 执行错误进入模型上下文时需要包装为
   `<tool_use_error>...</tool_use_error>`，但 UI/日志使用的原始错误消息仍保持裸文本。
 - `old_string` 中的 `\uXXXX` escape 应能匹配文件中的真实字符，例如
   `<tag>` 匹配 `<tag>`。
 - 已读取且未变更的 partial view read state 可作为 Edit 的 read-before-edit 依据；
   文件变更后仍必须走 stale guard。
+- 文档/配置文件（Markdown、纯文本、JSON/YAML/TOML、`.gitignore` 等 dotfile）没有 read state 时
+  不再返回 `FILE_NOT_READ`，而是直接编辑并在成功结果中附上改动区域及上下文；`MEMORY.md`、
+  `memoryRoot` 下的文件和锁文件仍要求先完整读取。文件变更后的 stale guard 对豁免路径同样生效。
 
 ## 目标
 

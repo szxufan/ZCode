@@ -23,6 +23,8 @@ import { isWorkflowDraftPath } from "../../permission/workflow-draft-path.js";
 import { resolveWorkspacePath } from "../path-policy.js";
 import {
   findLatestReadFileState,
+  isReadGateBypassed,
+  isReadStateExemptPath,
   normalizeReadFileStateMtimeMs,
   readFileStateContentMatches,
   requestedPathField,
@@ -45,7 +47,7 @@ import {
 const WRITE_PROVIDER_DESCRIPTION = [
   "Writes a file to the local filesystem, overwriting if one exists.",
   "",
-  "When to use: creating a new file, or fully replacing one you've already Read. Overwriting an existing file you haven't Read will fail. For partial changes, use Edit instead.",
+  "When to use: creating a new file, or fully replacing one you've already Read. Overwriting an existing code file you haven't Read will fail. Documentation and configuration files (Markdown, plain text, JSON/YAML/TOML, dotfiles such as .gitignore) can be written without a prior Read; the written content is returned so you can verify it. For partial changes, use Edit instead.",
 ].join("\n");
 
 const WRITE_STORAGE_SUFFIX =
@@ -55,6 +57,35 @@ const WRITE_NOT_READ_MESSAGE = "File has not been read yet. Read it first before
 const WRITE_STALE_MESSAGE =
   "File has been modified since read, either by the user or by a linter. Read it again before attempting to write it.";
 
+const WRITTEN_CONTENT_MAX_LINES = 400;
+const WRITTEN_CONTENT_MAX_CHARS = 20_000;
+
+interface WrittenContentForModel {
+  text: string;
+  truncated: boolean;
+}
+
+/** 免读写入成功后回传给模型的正文；超出预算时截断并明确告诉模型剩余内容仍需 Read。 */
+function formatWrittenContentForModel(content: string): WrittenContentForModel {
+  const allLines = content.split("\n");
+  let text = content;
+
+  if (allLines.length > WRITTEN_CONTENT_MAX_LINES) {
+    text = allLines.slice(0, WRITTEN_CONTENT_MAX_LINES).join("\n");
+  }
+  if (text.length > WRITTEN_CONTENT_MAX_CHARS) {
+    text = text.slice(0, WRITTEN_CONTENT_MAX_CHARS);
+  }
+
+  if (text === content) return { text, truncated: false };
+
+  const shownLines = text.split("\n").length;
+  return {
+    text: `${text}\n… (truncated: showing first ${shownLines} of ${allLines.length} lines; read the file to see the rest)`,
+    truncated: true,
+  };
+}
+
 function formatWriteModelContent(output: unknown): string {
   if (!isRecord(output)) {
     return "The file has been written successfully.";
@@ -63,13 +94,22 @@ function formatWriteModelContent(output: unknown): string {
   const filePath = typeof output.filePath === "string" ? output.filePath : "the file";
   const userModified = output.userModified === true;
   const userModifiedNote = userModified ? WRITE_USER_MODIFIED_NOTE : "";
-  const storageSuffixNote = userModified ? "" : WRITE_STORAGE_SUFFIX;
+  const writtenContent =
+    output.readStateBypassed === true && typeof output.content === "string"
+      ? formatWrittenContentForModel(output.content)
+      : undefined;
+  // 免读写入且正文已截断时文件状态并不完整，不能再告诉模型“无需重读”。
+  const storageSuffixNote = userModified || writtenContent?.truncated ? "" : WRITE_STORAGE_SUFFIX;
 
-  if (output.type === "create") {
-    return `File created successfully at: ${filePath}${userModifiedNote}${storageSuffixNote}`;
-  }
+  const confirmation =
+    output.type === "create"
+      ? `File created successfully at: ${filePath}${userModifiedNote}${storageSuffixNote}`
+      : `The file ${filePath} has been updated successfully.${userModifiedNote}${storageSuffixNote}`;
 
-  return `The file ${filePath} has been updated successfully.${userModifiedNote}${storageSuffixNote}`;
+  if (!writtenContent) return confirmation;
+
+  // 免读写入时模型没看过原内容，回传写入后的正文让它核对落点与覆盖范围（02-write.md「免读豁免」）。
+  return `${confirmation}\n\nThis file was not fully read in this session, so the content now on disk is included for verification:\n\n${writtenContent.text}`;
 }
 
 export const writeHandler: ToolHandler = async (input, context) => {
@@ -97,6 +137,10 @@ export const writeHandler: ToolHandler = async (input, context) => {
     workspaceRoot: context.workspaceRoot,
   });
 
+  // 文档/配置文件免读：判定只看路径，写入后仍照常记录 read-state。
+  const readStateExempt = isReadStateExemptPath(filePath, context.memoryRoot);
+  const readStateBypassed = isReadGateBypassed(context.readFileState, filePath, readStateExempt);
+
   let originalFile: string | null = null;
   let originalEncoding: FileSystemTextEncoding | undefined;
   let originalLineEndings: "LF" | "CRLF" | undefined;
@@ -111,7 +155,12 @@ export const writeHandler: ToolHandler = async (input, context) => {
       },
       { signal: context.abortSignal },
     );
-    const readStateFailure = getWritableReadStateFailure(filePath, read, context.readFileState);
+    const readStateFailure = getWritableReadStateFailure(
+      filePath,
+      read,
+      context.readFileState,
+      readStateExempt,
+    );
     if (readStateFailure) return readStateFailure;
     originalFile = read.content;
     originalEncoding = read.encoding;
@@ -180,6 +229,7 @@ export const writeHandler: ToolHandler = async (input, context) => {
         }),
         originalFile,
         userModified: false,
+        readStateBypassed,
       },
       createWritePerformanceTelemetry({
         content: contentToWrite,
@@ -303,12 +353,26 @@ function getWritableReadStateFailure(
   filePath: string,
   currentRead: FileSystemReadTextResult,
   readFileState: ReadFileStateMap | undefined,
+  readStateExempt = false,
 ): ToolHandlerFailure | undefined {
   const lastRead = findLatestReadFileState(readFileState, filePath);
+  if (!lastRead) {
+    // 文档/配置文件免读：没有读取记录时直接写入，由 formatModelContent 回传写入后正文供模型核对。
+    return readStateExempt
+      ? undefined
+      : writeFailure(WriteErrorCode.FILE_NOT_READ, WRITE_NOT_READ_MESSAGE);
+  }
+
   // 截断注入的 MEMORY.md 也算部分视图，用同一句“先 Read”：Edit 同样要求先完整读过，
-  // 不能提示“改用 Edit”（02-write.md「模型看到的文字」）。
-  if (!lastRead || lastRead.isPartialView) {
-    return writeFailure(WriteErrorCode.FILE_NOT_READ, WRITE_NOT_READ_MESSAGE);
+  // 不能提示“改用 Edit”（02-write.md「模型看到的文字」）。免读豁免下 partial 视图不再阻断，
+  // 但文件已变化时仍走 stale，避免覆盖读取后别人的修改。
+  if (lastRead.isPartialView) {
+    if (!readStateExempt) {
+      return writeFailure(WriteErrorCode.FILE_NOT_READ, WRITE_NOT_READ_MESSAGE);
+    }
+    return hasReadStateChanged(lastRead, currentRead)
+      ? writeFailure(WriteErrorCode.STALE_FILE, WRITE_STALE_MESSAGE)
+      : undefined;
   }
 
   if (!hasReadStateChanged(lastRead, currentRead)) return undefined;

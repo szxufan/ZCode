@@ -62,6 +62,11 @@ export interface WriteOutput {
    * True when the user edited the proposed content in the permission dialog before accepting
    */
   userModified?: boolean;
+  /**
+   * True when the write skipped the read-before-write gate for a document/config file;
+   * the model-visible result includes the written content for verification
+   */
+  readStateBypassed?: boolean;
 }
 
 export interface DiffHunk {
@@ -116,6 +121,7 @@ export const WriteOutputSchema = z
     originalFile: z.string().nullable(),
     gitDiff: WriteGitDiffSchema.optional(),
     userModified: z.boolean().optional(),
+    readStateBypassed: z.boolean().optional(),
     perf: ToolExecutionTelemetrySchema.optional(),
   })
   .strict();

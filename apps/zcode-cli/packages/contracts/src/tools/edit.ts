@@ -87,6 +87,14 @@ export interface EditOutput {
    */
   matchCandidateCount?: number;
   /**
+   * True when the edit skipped the read-before-edit gate for a document/config file
+   */
+  readStateBypassed?: boolean;
+  /**
+   * Edited region with surrounding context, returned to the model when the read gate was bypassed
+   */
+  excerpt?: string;
+  /**
    * Git diff information (for remote scenarios)
    */
   gitDiff?: GitDiff;
@@ -146,6 +154,8 @@ export const EditOutputSchema = z
     replaceAll: z.boolean(),
     matchStrategy: z.string().optional(),
     matchCandidateCount: z.number().int().nonnegative().optional(),
+    readStateBypassed: z.boolean().optional(),
+    excerpt: z.string().optional(),
     gitDiff: EditGitDiffSchema.optional(),
     perf: ToolExecutionTelemetrySchema.optional(),
   })

@@ -17,7 +17,7 @@
 
 设计要求：
 
-- 模型必须在本轮对话中先使用 `Read` 至少一次再调用 `Edit`。当前 runtime 的 read cache guard 尚未落地，但 provider-visible prompt 必须先表达这个约束，避免模型盲写。
+- 修改代码文件前，模型必须在本轮对话中先使用 `Read` 至少一次再调用 `Edit`；文档/配置文件按「非代码文件免读豁免」直接编辑。provider-visible prompt 仍需表达“代码文件先 Read”的约束，避免模型盲写源码。
 - `old_string` 必须来自 `Read` 输出里的真实文件内容，不能带行号前缀。
 - 当前 `Read` 模型可见格式为 `<lineNumber>: <fileContentLine>`；模型从 Read 结果复制时必须丢弃行号、冒号和第一个空格，只保留其后的真实内容。真实内容如果本身以 tab 或空格开头，必须原样保留。
 - `Edit` 必须兼容旧 `Read` 输出格式 `<lineNumber>\t<fileContentLine>`，用于历史对话、日志回放和模型复制旧结果时的兜底。
@@ -48,8 +48,10 @@
 | `userModified` | `boolean` | 用户是否在权限 UI 中改动了提议变更 |
 | `replaceAll` | `boolean` | 是否替换全部匹配 |
 | `gitDiff` | optional object | 远程场景可附带 git diff |
+| `readStateBypassed` | optional `boolean` | 本次因非代码文件免读豁免跳过读前门禁 |
+| `excerpt` | optional `string` | 免读编辑时回传的改动区域及上下文 |
 
-模型可见结果只确认文件已更新；如果 `replaceAll` 为真，会说明所有匹配已替换。
+模型可见结果只确认文件已更新；如果 `replaceAll` 为真，会说明所有匹配已替换。免读豁免编辑会在确认句后附带 `excerpt`（见「非代码文件免读豁免」）。
 
 当前最小实现要求：
 
@@ -74,7 +76,7 @@
 8. 当前 ZCode 拒绝空 `old_string`，避免对既有文件产生隐式插入；创建新文件或完整重写使用 `Write`。
 9. 不存在文件且 `old_string` 为空时创建文件的行为，ZCode 暂不暴露；后续如需支持必须先更新 `Write/Edit` 边界和测试。
 10. `.ipynb` 文件拒绝，提示用 shell 命令或脚本改 notebook JSON（ZCode 没有 notebook 编辑工具）。
-11. 已存在文件必须此前完整 `Read`。
+11. 已存在的代码文件必须此前完整 `Read`；文档/配置文件走免读豁免。
 12. mtime 变更时，如果完整读缓存内容仍相同，可继续；否则拒绝 stale edit。
 13. 先用 exact，再用 quote normalization 和受限兼容 matcher 查找实际字符串。
 14. 匹配不到或非唯一匹配时拒绝；fallback 候选多于一个也必须拒绝，不允许工具替模型猜位置。
@@ -105,7 +107,7 @@
 | 目标不存在且旧字符串非空 | 文件不存在 |
 | 目标存在且旧字符串为空 | 不能创建，文件已存在 |
 | notebook | 需要专用 notebook edit |
-| 未读或 partial read | 必须先完整读取 |
+| 未读或 partial read（代码文件） | 必须先完整读取；文档/配置文件走免读豁免 |
 | mtime/content 变化 | stale edit |
 | old string 找不到 | 匹配失败 |
 | 多处匹配但未 replace_all | 歧义替换 |
@@ -149,6 +151,26 @@ File is not valid UTF-8 or a supported legacy encoding (GB2312, GBK, GB18030), o
   （`unicode_escape_normalized`），不把字符换成转义去找，所以只有非 ASCII 字符、没有转义时不加这句。
 - 原来的文字分别提到不存在的 `NotebookEdit` 工具、把大小写死成 `(1GB)`、编码错误是不带标签的
   `Unsupported or binary text encoding: <path>`。
+
+### 非代码文件免读豁免（2026-12）
+
+`Edit` 的豁免范围、分类规则和 `MEMORY.md` / `memoryRoot` / 锁文件例外与
+[02-write.md 的「非代码文件免读豁免」](./02-write.md)完全一致（实现共用
+`packages/core/src/tool/read-file-state.ts` 的 `isReadStateExemptPath` / `isReadGateBypassed`）：
+
+- 豁免路径且没有 read-state 记录：跳过 `FILE_NOT_READ`（errorCode 6），直接执行精确匹配与替换。
+- 豁免路径且最近一次是 partial view：内容未变化时放行；`mtime` / 大小已变化时仍返回 `STALE_FILE`（errorCode 7）。
+- 有完整读取记录时行为不变，模型可见文本不追加内容。
+- 免读编辑的模型可见文本在原有确认句后追加改动区域：
+
+  ```text
+  This file was not fully read in this session, so the edited region is included for verification:
+
+  <new_string 及其前后各 3 行，最多 40 行>
+  ```
+
+  `replace_all=true` 时确认句仍说明“所有匹配已替换”，`excerpt` 展示首次匹配的上下文。
+- 写入成功后 read-state 仍按新内容和 revision 更新。
 
 ## ZCode 设计结论
 
