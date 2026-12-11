@@ -394,6 +394,10 @@ export * from "./pluginStoreOrder.js";
 export * from "./clientConfig.js";
 export * from "./pluginStoreOrdering.js";
 export * from "./session-debug.js";
+// v4.2.0 合并时整个 feedback-privacy 目录被当作已移除的反馈功能删除，但 CLI 写盘脱敏
+// （apps/zcode-cli/packages/adapters/src/logging/serialize.ts）仍从 @zcode/shared 引用
+// 计数键白名单，导致 @zcode/adapters 构建报 TS2305。这里只保留白名单并显式导出。
+export { isTokenCountKeyName } from "./feedback-privacy/tokenCountKey.js";
 export { API_KEY_USAGE_SCENE, type ApiKeyCreationUsageScene } from "./api-key-usage-scene.js";
 export {
   isProjectTokenTransportFailureCode,
