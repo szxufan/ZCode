@@ -1,5 +1,14 @@
 # Changelog
 
+## [4.3.1](https://github.com/szxufan/ZCode/compare/v4.3.0...v4.3.1) (2026-12-11)
+
+### Bug Fixes
+
+* **shared:** 恢复 CLI 日志计数键白名单导出 ([88613c5](https://github.com/szxufan/ZCode/commit/88613c5edcabb1b55d1f256e1befe04a896a5ea6))
+  * pnpm typecheck / pnpm lint / pnpm architecture:check --changed
+  * pnpm --filter @zcode/adapters build
+  * pnpm --filter @zcode/adapters exec vitest run tests/logging.test.ts（13 passed）
+
 ## [4.3.0](https://github.com/szxufan/ZCode/compare/v4.2.1...v4.3.0) (2026-12-08)
 
 ### Features
