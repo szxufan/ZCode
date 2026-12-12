@@ -82,7 +82,7 @@ STF01–04 为 accepted，候选仍为 `ui-shell/navigation/sidebar-toggle-perfo
 - SPT-E2E-007：`packages/ui/test/browser/manual-review/pending/side-pane-plugin-menu.test.mjs`，空态 launcher + active new-tab launcher 使用真实 reducer 创建标签，覆盖鼠标、Tab/Enter、作用域与重复打开、安装/启用、草稿/无宿主门禁及冷加载；1200px/en-US/亮色与 390px/zh-CN/暗色。2026-10-14 自动浏览器 E2E 11/11 通过，其中 8 组以可控响应验证安装/启用进度仅归属目标插件、其他插件保留原文案、全局禁用、失败后换插件重试及成功后不自动打开。仍为 pending，未提升 CI admission，未声明插件沙箱或真实手机远控覆盖。
 - Logo 样式迁移：SPT-E2E-000 在 Windows/Linux 验证旧 28px 点击区域及位置、18px 底座、11px 静态 SVG、真实 hover 和点击收起/恢复 Sidebar。Windows 实测通过：`desktop-e2e-20261009065750634-p17396-21ed3ac7f4753068`，1/1；Linux 真机待补，平台条件由组件测试覆盖。
 
-- SPT-E2E-008：`packages/desktop/test/e2e/ui-shell/panels/side-pane-scope.test.ts`，覆盖对话隔离的关闭与恢复；2026-09-30 macOS Electron 1/1 通过（`desktop-e2e-20260930-063101-322`），保留 manual-review/pending。跨工作区及异步 authority 由 `retired:packages/ui/test/useAppPanelsScope.test.ts` 覆盖，归属类型由 `retired:packages/ui/test/workspaceSidePane.test.ts` 覆盖。未宣称 Windows/Linux 或手机实机验证。（retired: 为退役历史证据，不计现行覆盖。）
+- SPT-E2E-008：`packages/desktop/test/e2e/ui-shell/panels/side-pane-scope.test.ts`，覆盖对话隔离的关闭与恢复；2026-09-30 macOS Electron 1/1 通过（`desktop-e2e-20260930-063101-322`），保留 manual-review/pending。2026-12-12 起「关闭全部」回到新标签页，Windows 运行证据见下方「关闭末标签回到新标签页」。跨工作区及异步 authority 由 `retired:packages/ui/test/useAppPanelsScope.test.ts` 覆盖，归属类型由 `retired:packages/ui/test/workspaceSidePane.test.ts` 覆盖。未宣称 Windows/Linux 或手机实机验证。（retired: 为退役历史证据，不计现行覆盖。）
 - 本轮小重构回归：552/552 相关单测；原侧栏交互 7 通过、1 非 macOS 窗口控件用例跳过（`desktop-e2e-20260930-062902-680`）；完整权限 22/22（`desktop-e2e-20260930-063214-472`）。根 typecheck、E2E typecheck、lint（63 个已有 warning）、architecture check 和变更代码格式检查通过。
 - 修复前证据：Hook 7/8 失败；旧构建 `desktop-e2e-20260930-061702-522` 在 B 关闭其他后找不到 A 设置 tab。快捷 Browser 入口遗漏工作区另有先红后绿的单测。运行报告与逐次日志：`packages/desktop/.e2e-artifacts/side-pane-scope-20260930/README.md`。
 
@@ -125,6 +125,22 @@ STF01–04 为 accepted，候选仍为 `ui-shell/navigation/sidebar-toggle-perfo
 - macOS Electron 本轮 9 通过、1 平台条件跳过（Windows 菜单），含 SPT-E2E-009 与 SPT-E2E-000 深浅主题截图；run `desktop-e2e-20261016082511861-p45212-c004286dcc3d9c01`。手机实机、Windows/Linux 真机和卡顿归因未验证。
 
 2026-10-16 评审修复：SPT-E2E-009 定向通过（1/1），run `desktop-e2e-20261016-091135-357`。覆盖末标签关闭收起、再次展开补建、真实关闭菜单命令，以及后续关闭上下文事件不被 App 拦截；测试未实际关闭宿主窗口。受影响单测 79 文件、1320 条通过。此前整文件运行其余 8 条通过、1 条平台跳过；009 的菜单回调和动画等待问题在上述定向重跑中修正。手机实机、Windows/Linux 真机未新增验证。
+
+### 关闭末标签回到新标签页（2026-12-12）
+
+规格：`docs/ui/side-pane-tabs.md`「关闭末标签回到新标签页」。用户关闭当前 scope 最后一个可见的内容标签后，侧栏原位回到新标签页并保持展开；关闭的全是新标签页、面板已收起、生命周期关闭仍收起。上一条记录里的「末标签关闭收起」自本日起作废。以下为 Windows x64 Electron（Chromium 152.0.7977.130）本地运行；各 case 保持原有 review 状态，未人工转正。
+
+| Case | 调整 | 结果 | 证据 |
+| --- | --- | --- | --- |
+| SPT-E2E-009 | 关闭末个工具标签后断言只剩一个新标签页、面板保持展开、标题栏不出现面板开关；真实菜单命令关闭唯一的新标签页后收起，后续关闭上下文事件不被拦截 | 通过；同文件 10 通过 / 1 失败，失败项为 SPT-E2E-000（见下） | `desktop-e2e-20261212044345924-p29124-21573cdffbc67f8d`、`desktop-e2e-20261212044919935-p49696-589742c4c322cdc4`、`desktop-e2e-20261212050308785-p4836-df8c8931f75f7b08` |
+| SPT-E2E-008 | 「关闭全部」后断言回到单个新标签页，其余断言不变 | 通过 1/1 | `desktop-e2e-20261212045049309-p44988-07e96fbd44a6f89f`、`desktop-e2e-20261212050308785-p4836-df8c8931f75f7b08` |
+| 草稿首发迁移 SPT-E2E-009 / 010 / 011 | 未改断言，作为回归运行 | 通过 3/3 | `desktop-e2e-20261212045146436-p36260-381a29e3a198b33b` |
+| STF01–04 | 关闭工具标签后不再点击开关重新展开；每轮末尾关闭唯一的新标签页，下一轮宽度仍从收起态开始 | 通过 2/2 | `desktop-e2e-20261212045248774-p2332-51b763d6ccab5d85` |
+| 辅助对话划词回放（`conversation-session-selection-side-chat.test.ts` 首条用例） | 关闭最后一个辅助 tab 后等待启动页就位，不再等面板零宽 | 通过；同文件第二条用例失败（见下） | `desktop-e2e-20261212045451596-p11524-afaeb5c89bdb8b38` |
+
+- SPT-E2E-000 在 Windows 稳定失败（三次运行，同一位置）：该用例只在 Windows / Linux 执行的分支仍查找 `svg.lucide-panel-left-open`，而上游同步 `82a618d43`（v4.2.0）已把左栏开关换成自定义图标 `PanelLeftExpanded` / `PanelLeftCollapsed`。失败步骤是左上角 logo 按钮收起左侧栏，不涉及侧栏标签关闭，与本次改动无关；本次未修改该用例，macOS 不执行这段分支。
+- `conversation-session-selection-side-chat.test.ts` 第二条用例（SSC37/38/39/40/41/42）在 SSC40 步骤失败：辅助注释输入中点击主对话输入框后浮层没有关闭。用基线源码重新构建后同一位置同样失败（`desktop-e2e-20261212045806566-p35268-e4b26d882b9cff08`），SSC37–42 在会话矩阵中仍为 pending。
+- 未验证：浏览器 `workspace-git-context.test.mjs`（Header Git 开关关闭末标签后收起）的夹具页面在 Windows 上加载超时，未执行；`conversation-session-assistant-preview-cards.test.ts` 的 `closeSidePanes()` 按新规则多一轮关闭，只有代码审计，未运行；关闭等待期间切换对话 / 工作区、完整视图下关闭末个内容标签、生命周期关闭和手机布局没有专项自动化；macOS / Linux 未运行。
 
 ## 完整视图（SPFV，2026-10-16）
 

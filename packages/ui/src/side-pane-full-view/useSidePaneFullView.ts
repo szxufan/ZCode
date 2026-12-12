@@ -53,7 +53,7 @@ export function useSidePaneFullView({
     setSnapshot({ scope: latest.scope, value });
   }, []);
 
-  // 同一 owner 下面板由开变关（◫、关闭最后一个 tab）即退出完整视图；
+  // 同一 owner 下面板由开变关（◫、关闭唯一的新标签页）即退出完整视图；
   // owner 切换时面板开合随 owner 恢复，不代表用户关闭，不清除任何记录。
   const previousRef = useRef({ scope, isSidePaneOpen });
   useEffect(() => {

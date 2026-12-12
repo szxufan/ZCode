@@ -2730,3 +2730,24 @@ export function ensureSidePaneTab(
     ...scope,
   });
 }
+
+/**
+ * 对比关闭前后的状态：本次是否移除了 scope 内可见的内容标签（新标签页不算）。
+ *
+ * 用户关闭末标签后回到新标签页只认这一件事。面板只剩新标签页时再关不算：新标签页是面板的
+ * 常驻首页，此时补建入口会让标签永远关不完，Cmd/Ctrl+W 也退不回收起态。
+ */
+export function hasClosedVisibleSidePaneContentTab(
+  current: WorkspaceSidePaneState | null,
+  next: WorkspaceSidePaneState | null,
+  scope: SidePaneVisibilityScope,
+): boolean {
+  if (!current) return false;
+  const remainingTabIds = new Set(next?.tabs.map((tab) => tab.id));
+  return current.tabs.some(
+    (tab) =>
+      tab.type !== "new-tab" &&
+      !remainingTabIds.has(tab.id) &&
+      isSidePaneTabVisibleInScope(tab, scope),
+  );
+}

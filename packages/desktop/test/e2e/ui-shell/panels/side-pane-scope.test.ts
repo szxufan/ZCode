@@ -52,7 +52,7 @@ describe("Side pane scope（manual review）", () => {
     expect((await tabIds()).length).toBe(2);
     await switchConversation("scope-b");
     await closeMenu(b, "Close all tabs");
-    await waitTabs([]);
+    await waitLauncherOnly();
     await switchConversation("scope-a");
     await waitTab(a);
     await clickCloseButton(a);
@@ -141,6 +141,21 @@ async function waitTabs(ids: string[]) {
   await browser.waitUntil(async () => JSON.stringify(await tabIds()) === JSON.stringify(ids), {
     timeoutMsg: `侧栏未收敛到 ${ids.join(",")}`,
   });
+}
+/** 「关闭全部」含内容标签：原位只剩一个新标签页，面板保持展开，标题栏不出现面板开关。 */
+async function waitLauncherOnly() {
+  await browser.waitUntil(async () => (await tabIds()).length === 1, {
+    timeoutMsg: "关闭全部后侧栏没有回到单个新标签页",
+  });
+  await browser.waitUntil(
+    async () => /新标签页|New tab/u.test(await $("[data-side-pane-tab-id]").getText()),
+    {
+      timeoutMsg: "关闭全部后活动标签不是新标签页",
+    },
+  );
+  expect(
+    await $('[data-testid="workspace-header"] [data-testid="side-pane-toggle"]').isExisting(),
+  ).toBe(false);
 }
 async function closeMenu(id: string, label: string) {
   await waitTab(id);

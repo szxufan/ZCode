@@ -1120,12 +1120,9 @@ describe("Side Pane Tab responsive interactions", () => {
       await browser.waitUntil(async () => (await readTabCount()) === count - 1);
     }
     if (!/新标签页|New tab/.test(await (await active()).getText())) {
+      // 关闭最后一个内容标签后原位回到新标签页，面板不收起。
       await (await active()).$("button").click();
-      await browser.waitUntil(async () => (await readTabCount()) === 0);
-      await $(
-        `[data-testid="${TID_WORKSPACE_HEADER}"] [data-testid="${TID_SIDE_PANE_TOGGLE}"]`,
-      ).waitForDisplayed();
-      await ensureSidePaneExpanded();
+      await expectLauncherKeepsSidePaneExpanded();
     }
     expect(await readTabCount()).toBe(1);
     await $(ADD_TRIGGER_SELECTOR).waitForDisplayed();
@@ -1142,13 +1139,10 @@ describe("Side Pane Tab responsive interactions", () => {
     await (await active()).$("button").click();
     await browser.waitUntil(async () => (await readTabCount()) === 1);
     await (await active()).$("button").click();
-    await browser.waitUntil(async () => (await readTabCount()) === 0);
-    await $(
-      `[data-testid="${TID_WORKSPACE_HEADER}"] [data-testid="${TID_SIDE_PANE_TOGGLE}"]`,
-    ).waitForDisplayed();
-    await ensureSidePaneExpanded();
-    expect(await (await active()).getText()).toMatch(/新标签页|New tab/);
-    // 走真实菜单命令与 IPC，确认末标签关闭不再被自动补建吞掉。
+    // 末个工具标签关闭后同样回到新标签页：工具标签已移除，面板保持展开。
+    await expectLauncherKeepsSidePaneExpanded();
+    expect(await $(`[data-side-pane-tab-id="${toolId}"]`).isExisting()).toBe(false);
+    // 走真实菜单命令与 IPC：关闭唯一的新标签页才收起面板，不被补建吞掉。
     await browser.electron.execute((electron) => {
       const item = electron.Menu.getApplicationMenu()
         ?.items.flatMap((menu) => menu.submenu?.items ?? [])
@@ -1402,6 +1396,24 @@ async function ensureSidePaneExpanded(): Promise<void> {
   }
   await browser.waitUntil(isExpanded, { timeout: 10_000, timeoutMsg: "Side Pane 未实际展开" });
   await waitForSidePaneMotion();
+}
+
+/** 关闭末个内容标签后的落点：原位只剩一个新标签页，面板保持展开（标题栏不出现面板开关）。 */
+async function expectLauncherKeepsSidePaneExpanded(): Promise<void> {
+  await browser.waitUntil(
+    async () =>
+      (await readTabCount()) === 1 &&
+      /新标签页|New tab/.test(await $('[data-side-pane-tab-id][data-state="active"]').getText()),
+    { timeout: 5_000, timeoutMsg: "关闭末个内容标签后没有回到新标签页" },
+  );
+  // 收起后标题栏才出现展开按钮；面板内的开关仍可点击说明面板没有收起。
+  expect(
+    await $(
+      `[data-testid="${TID_WORKSPACE_HEADER}"] [data-testid="${TID_SIDE_PANE_TOGGLE}"]`,
+    ).isExisting(),
+  ).toBe(false);
+  const close = await $(`[data-workspace-side-frame] [data-testid="${TID_SIDE_PANE_TOGGLE}"]`);
+  await close.waitForClickable({ timeout: 5_000 });
 }
 
 async function waitForSidePaneMotion(): Promise<void> {

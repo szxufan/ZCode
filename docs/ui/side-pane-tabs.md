@@ -60,7 +60,7 @@ flowchart TD
 - 新 tab 提交时独立补齐缺失的工作区和 owner；已有 owner 不得覆盖，但不能因已有 owner 而漏掉工作区。
 - Git、Developer Tools、Treemapping 是工作区公共 tab；其他 tab 归属打开时的对话/草稿。
 - browser-use 使用 `sessionId`；Subagent/Bash 使用 `rootSessionId`；侧边聊天、Plan、Workflow、插件面板使用 `parentSessionId`；其余使用冻结的 `ownerTaskId`。未标记 owner 与 null 保持草稿语义。
-- 关闭菜单只选择当前可见 tab。关闭后只激活当前 scope 的剩余 tab；展开时没有可见 tab 则创建当前 scope 的新标签页，保持展开；主动收起不变。隐藏 tab 保留。
+- 关闭菜单只选择当前可见 tab。关闭后只激活当前 scope 的剩余 tab；没有剩余 tab 时按「关闭末标签回到新标签页」处理；主动展开空面板时创建当前 scope 的新标签页，保持展开；主动收起不变。隐藏 tab 保留。
 - 「进入草稿默认收起」只在进入 scope 时生效：首次同步，或 `workspaceKey` / `ownerTaskId` 变化。草稿 scope 内只有插件面板 scope（`pluginUiSessionId` / 插件工作区）变化时，只重新选择活动 tab，展开/收起保持当前值；没有可见 tab 时仍收起，活动 tab 为插件面板及已有任务的规则不变。草稿 runtime 的插件 session id 在草稿创建后才异步到达；这条变化不是重新进入草稿，不能收起用户刚在草稿里打开的文件树、浏览器等 tab（MPS01 回归）。
 - 最近关闭只显示当前 scope 可恢复的 tab；重新打开也校验同一 scope，保持原归属。工作区公共 tab 可在该工作区的不同对话恢复。辅助对话 tab（`selection-side-chat`）进入最近关闭：关闭仅 detach runtime，不销毁持久 child，重新打开以同一 `childSessionId` 激活已有 tab 或重建。
 - Browser 仍先由 main 确认关闭，再删除 UI 壳。异步关闭仅处理点击时选中的 tab id；等待期间新开的 tab 不在关闭范围。完成时更新原工作区，当前对话的激活/折叠态按完成时的 scope 解析，不能被旧操作覆盖。
@@ -128,7 +128,7 @@ flowchart LR
 - 工具栏完整布局已放得下时，尺寸通知只读取现有几何，不克隆测量节点。发生溢出或已有压缩状态时，继续使用不可见副本测量，保持原折叠顺序、恢复顺序、焦点与打开中的选择器。测量结果仍只是 DOM 布局投影，不新增业务状态或延时同步。
 - New Task 草稿态与已有 Task 复用同一个 `WorkspaceHeader` 骨架，通过 `variant="draft"` 隐藏 task 专属上下文和菜单，并保留 Help / Terminal / Side Pane 与平台 caption 操作区。进入新草稿时 side pane 继续默认收起，用户点击按钮后按草稿 owner 恢复已有 tab；没有可见 tab 时创建真实的 `New tab`（新标签页）标签，并显示统一标签栏。手机 Web 远控继续复用现有 side pane overlay，不新增独立 runtime 或恢复链路。完整约束见 `docs/ui/workspace-header-variants.md`。
 - 用户主动展开 side pane 且当前任务没有可见 tab 时创建 `New tab` 标签；判定使用按 active task 过滤后的可见 tab 集，而不是 workspace registry 的全部 tab。即使 registry 仍保留其他 task 的 session-scoped 隐藏 tab，也必须创建当前 scope 的新标签页并显示 tab strip 和 `+`。不再渲染独立空态。空态页顶部对齐、可滚动，左对齐标题「新标签页」，不显示副标题。内置应用在上、UI 插件在下，两区之间用居中的短分割线隔开。两区条目都是横向行：48px `surface` 图标块 + 名称与单行说明 + 尾部 `secondary` 胶囊「打开」；整行可点击，`hover:bg-hover`，不显示边框。容器宽度达到 36rem 时改为双列，窄面板单列。UI 插件区标题右侧为「查看所有插件」入口，打开完整插件市场。尚未创建会话（activeTaskId 为空）时隐藏整个应用插件区、分隔线及查看所有插件入口。已有会话从新标签页通过该入口进入时，市场浏览页标题左侧显示返回箭头；返回关闭市场 tab 并激活来源新标签页，来源 tab 已关闭时创建新的新标签页。其他入口不显示此返回箭头。返回入口仅对来源任务可见，切换到其他任务不显示返回箭头。该入口上下文仅在当前面板生命周期内保留，不跨重载恢复。内置应用说明沿用原型文案：辅助对话「在侧边面板中继续对话。」、审查「查看代码变更与差异。」、终端「运行命令和查看输出。」、浏览器「浏览网页和预览应用。」、开发者工具「检查和调试应用。」
-- 关闭最后一个可见 tab（含新标签页）或执行关闭全部后收起面板，不补建标签；仅在用户再次展开空面板时创建新标签页。新标签页不进入最近关闭列表；Cmd/Ctrl+W 关闭末标签后，下一次按键沿用关窗 fallback。已收起面板的后台关闭不能展开面板
+- 用户主动关闭当前 scope 最后一个可见的内容标签后，原位回到「新标签页」：面板保持展开并补建一个 new-tab，不收起面板（规则与例外见「关闭末标签回到新标签页」）。关闭的标签全部是新标签页、面板已收起或生命周期关闭时不补建，面板收起；Cmd/Ctrl+W 关闭唯一的新标签页后，下一次按键沿用关窗 fallback。新标签页不进入最近关闭列表
 - 当 Browser / Diff / Code Viewer 被重新激活时，会自动清掉收起态，避免右侧已有内容却继续隐藏
 - 对话级 tab 按归属 scope 隐藏而不销毁；切到无 tab 的对话时收起，但普通 Browser 与 browser-use
   `<webview>` 都仍在后台挂载保活。切回有 tab 的对话时重新选择该对话的 preferred/current/latest tab，
@@ -149,8 +149,51 @@ flowchart LR
 - 标签总览搜索会同时过滤已打开标签和最近关闭标签；搜索结果按标题命中优先，再按路径/URL 和类型命中排序
 - side pane 的 tabs、折叠态、Git source 选择和 Browser 当前 URL 按 `workspaceIdentity?.trim() || workspacePath` 缓存在内存中，跨 workspace 切换后恢复；刷新或重启应用后不保留
 - 多 Browser tab 的 URL 按 `browser tab id -> URL` 记录，避免多个 webview 共用同一份恢复地址
-- 桌面端 `Cmd/Ctrl+W` 走“关闭当前上下文”语义：右侧 side pane 展开且存在 active tab 时优先关闭该 tab；否则回退到关闭当前窗口。该快捷键由 main 进程转发给 renderer 判断，避免 Electron 原生 `close` role 绕过 side pane 状态直接关闭窗口。
+- 桌面端 `Cmd/Ctrl+W` 走“关闭当前上下文”语义：右侧 side pane 展开且存在 active tab 时优先关闭该 tab；否则回退到关闭当前窗口。该快捷键由 main 进程转发给 renderer 判断，避免 Electron 原生 `close` role 绕过 side pane 状态直接关闭窗口。关闭末个内容标签后停在新标签页，再按一次才收起面板。
 - 桌面端面板右上角提供「进入完整视图」（`⇧⌘F` / `Ctrl+Shift+F`），面板占满窗口、对话变为第一个 tab 并提供浮动输入窗口，完整合同见 `docs/ui/side-pane-full-view.md`。
+
+### 关闭末标签回到新标签页
+
+2026-12-12 裁决，取代此前「关闭最后一个可见 tab 或关闭全部后收起面板，不补建标签」。原因：用户只是想关掉当前内容，整个侧栏却随之消失，要重新展开才能继续用；新标签页本来就是面板的启动页，没有内容时应当回到它。旧规则担心的「补建入口后 Cmd/Ctrl+W 永远关不完」，由下面的例外 1 承接。
+
+- 规则：关闭提交后当前 scope 没有可见 tab，且同时满足以下三点时，为当前 scope 补建并激活一个 new-tab，面板保持展开：
+
+  1. 本次提交来自用户关闭入口（见下）；
+  2. 面板当前处于展开态（按完成时的 scope 判定）；
+  3. 本次提交确实移除了当前 scope 内可见的内容标签（`new-tab` 不算）。
+
+- 仍然收起、不补建：
+
+  1. 本次关闭没有移除当前 scope 内可见的内容标签（通常就是关闭的标签全部是新标签页）。新标签页是面板的常驻首页，关闭唯一的新标签页即收起；只剩多个新标签页时「关闭全部」同样收起，否则标签永远关不完。
+  2. 面板当前已收起，包括 Browser 标签等待 main 确认期间切换到无标签的对话。
+  3. 不经用户关闭入口的生命周期关闭：任务归档或删除信号、Agent 关闭浏览器标签后 main 的 `BrowserViewCloseTab`、Subagent 标签同步回收、browser-use 隐藏。
+  4. 关闭等待期间切到其他工作区：只写回原工作区的 memory，不补建。
+
+- 用户关闭入口：统一关闭入口 `closeSelectedSidePaneTabs`（标签 ×、中键、右键菜单的关闭当前 / 其他 / 全部、标签总览、Cmd/Ctrl+W、文件管理与模型轨迹面板内的关闭、插件面板回到内联、辅助对话内容失效后的自动关闭、插件市场返回箭头），以及 Review 面板内的关闭按钮。Header 的 Browser / Review 开关按钮在对应标签已激活时再次点击属于开关语义，仍收起面板。
+- 补建方式与展开空面板相同（`ensureSidePaneTab`）：新标签页追加到标签列表并激活，归属当前 scope 的对话或草稿，不进入最近关闭。草稿里补建的新标签页不随首发迁移（见「草稿首发迁移」）。
+- 状态归属不变：`useAppPanels` 仍是标签与折叠态的唯一 owner。「无可见标签时收起还是回到新标签页」只在 `commitSidePaneState` 判定一次，用户关闭入口以 `userClose` 声明意图；删除与补建在同一次提交内完成，不新增状态源、持久化字段、超时或协议。
+- Cmd/Ctrl+W 的收敛顺序：内容标签 → 新标签页 → 收起 → 关窗 fallback。
+
+```mermaid
+sequenceDiagram
+  participant U as 用户关闭入口
+  participant C as closeSelectedSidePaneTabs
+  participant M as main browser authority
+  participant S as commitSidePaneState（唯一 owner）
+  U->>C: 所选标签（点击时冻结）
+  C->>C: 未保存确认
+  C->>M: browserViewCloseTab（仅 Browser 标签）
+  M-->>C: 确认
+  C->>S: 删除所选标签，userClose
+  alt 当前 scope 无可见 tab 且面板展开且移除了内容标签
+    S->>S: 同一次提交补建 new-tab，保持展开
+  else 其余（全是新标签页 / 已收起 / 生命周期关闭）
+    S->>S: 面板收起
+  end
+```
+
+- 完整视图：关闭末个内容标签后面板内出现新标签页并保持完整视图；关闭唯一的新标签页才收起并退出，见 `side-pane-full-view.md`「入口与退出」。
+- 验收：SPT-E2E-009（关闭末个工具标签回到新标签页、真实菜单命令关闭唯一新标签页后收起）、SPT-E2E-008（「关闭全部」后回到新标签页），见 `../testing/side-pane-tabs-e2e-case-catalog.md`。关闭等待期间切换对话 / 工作区、生命周期关闭与手机布局没有专项自动化，按下方证据如实标注。
 
 ### 新标签页展示
 

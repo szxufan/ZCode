@@ -158,11 +158,10 @@ describe("STF 左右侧栏开关布局性能", () => {
       ).toBe("floating");
       await click('[data-testid="side-pane-full-view-toggle"]');
       await click(rightToggle);
-      // 下一组从新标签页开始，关闭工具沿用产品按钮。
       await click(rightToggle);
+      // 关闭末个工具标签后侧栏原位回到新标签页并保持展开，下一组直接从启动页开始。
       await $('[data-side-pane-tab-id][data-state="active"] button').click();
       await settle();
-      await click(rightToggle);
       await $('[data-state="active"] [data-side-pane-open-tab-item="browser"]').click();
       await browser.waitUntil(
         async () =>
@@ -180,6 +179,11 @@ describe("STF 左右侧栏开关布局性能", () => {
           "data-side-pane-tab-id",
         ),
       ).toBe(browserTab);
+      await $('[data-side-pane-tab-id][data-state="active"] button').click();
+      // 末个工具标签关闭后回到新标签页；再关掉唯一的新标签页才收起，下一轮宽度仍从收起态开始。
+      await browser.waitUntil(async () =>
+        /New tab|新标签页/.test(await $('[data-side-pane-tab-id][data-state="active"]').getText()),
+      );
       await $('[data-side-pane-tab-id][data-state="active"] button').click();
       await browser.waitUntil(async () => (await geometry()).right <= 1);
       expect(

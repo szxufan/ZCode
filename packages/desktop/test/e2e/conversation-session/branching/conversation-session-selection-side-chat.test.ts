@@ -105,15 +105,17 @@ describe("框选文字副屏会话 manual review", () => {
       { timeout: 30000, timeoutMsg: "关闭后 selection side tab 仍存在" },
     );
 
-    // 关闭最后一个标签会收起右侧面板；宽度动画持续触发时间线 scroll，scroll 会关闭选区浮层。
-    // 等实际面板收至零宽后再划词，不能把 tab DOM 消失当作布局已稳定。
+    // 关闭最后一个辅助 tab 后侧栏原位回到新标签页并保持展开（docs/ui/side-pane-tabs.md）。
+    // 等启动页就位、面板内容不再切换后再划词，避免切换期间的时间线重排关闭选区浮层。
     await browser.waitUntil(
-      () =>
-        browser.execute(() => {
-          const panel = document.querySelector('[data-workspace-side-frame="true"]')?.parentElement;
-          return !panel || panel.getBoundingClientRect().width === 0;
-        }),
-      { timeout: 10000, timeoutMsg: "关闭最后一个辅助 tab 后面板没有收起" },
+      async () =>
+        browser.execute(() =>
+          /New tab|新标签页/.test(
+            document.querySelector<HTMLElement>('[data-side-pane-tab-id][data-state="active"]')
+              ?.textContent ?? "",
+          ),
+        ),
+      { timeout: 10_000, timeoutMsg: "关闭最后一个辅助 tab 后侧栏没有回到新标签页" },
     );
     await selectMainTimelineText(PARENT_MARKER);
     await clickSelectionAction("ask-in-side-chat");

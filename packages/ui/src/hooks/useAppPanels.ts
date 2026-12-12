@@ -71,6 +71,7 @@ import {
   activateGitSidePane,
   getActiveSidePaneTab,
   getVisibleSidePaneTabs,
+  hasClosedVisibleSidePaneContentTab,
   sidePaneOwnerKey,
   markBrowserUseSidePaneTabOperation,
   reorderSidePaneTab,
@@ -383,12 +384,29 @@ export function useAppPanels(options: {
   }, []);
 
   const commitSidePaneState = useCallback(
-    (updater: (current: WorkspaceSidePaneState | null) => WorkspaceSidePaneState | null) => {
+    (
+      updater: (current: WorkspaceSidePaneState | null) => WorkspaceSidePaneState | null,
+      options?: { userClose?: boolean },
+    ) => {
       if (!mountedRef.current) return latestSidePaneMemoryRef.current.sidePaneState;
-      const next = updater(latestSidePaneMemoryRef.current.sidePaneState);
-      // 关闭末标签必须收敛到收起态；在此补建入口会让 Cmd/Ctrl+W 永远关闭不完。
-      // 仅显式展开空面板时创建 new-tab，后台关闭也不能重新展开面板。
-      if (getVisibleSidePaneTabs(next?.tabs ?? [], currentSidePaneScope()).length === 0) {
+      const current = latestSidePaneMemoryRef.current.sidePaneState;
+      let next = updater(current);
+      const scope = currentSidePaneScope();
+      // Bug 原因：此前任何提交只要清空当前 scope 的可见标签就收起面板，用户只是关掉当前内容，
+      // 整个侧栏却跟着消失。修复依据（docs/ui/side-pane-tabs.md「关闭末标签回到新标签页」）：
+      // 只有用户关闭入口（userClose）、面板正展开、且本次确实移除了当前 scope 的内容标签时，
+      // 才在同一次提交里补建新标签页并保持展开。关闭的全是新标签页、面板已收起、生命周期关闭
+      // （归档/删除、main 关浏览器标签、同步回收）仍走收起且不补建——否则标签永远关不完，
+      // Cmd/Ctrl+W 也退不回收起态，已收起的面板还会被后台关闭重新展开。
+      if (
+        options?.userClose &&
+        getVisibleSidePaneTabs(next?.tabs ?? [], scope).length === 0 &&
+        !latestSidePaneMemoryRef.current.isSidePaneCollapsed &&
+        hasClosedVisibleSidePaneContentTab(current, next, scope)
+      ) {
+        next = ensureSidePaneTab(next, scope);
+      }
+      if (getVisibleSidePaneTabs(next?.tabs ?? [], scope).length === 0) {
         setIsSidePaneCollapsed(true);
       }
       // 普通侧栏交互和 BrowserView IPC 可在同一 React batch 内相邻到达。
@@ -407,7 +425,7 @@ export function useAppPanels(options: {
       setSidePaneState(next);
       return next;
     },
-    [currentSidePaneScope],
+    [currentSidePaneScope, setIsSidePaneCollapsed],
   );
 
   const commitOpenedSidePaneState = useCallback(
@@ -1914,11 +1932,9 @@ export function useAppPanels(options: {
 
   const handleCloseGit = useCallback(() => {
     logger.info(`[App] 关闭右侧面板 mode=git workspace=${workspaceAbsPath}`);
-    commitSidePaneState((current) => {
-      const next = closeGitSidePane(current);
-      return next;
-    });
-  }, [commitSidePaneState, currentSidePaneScope, setIsSidePaneCollapsed, workspaceAbsPath]);
+    // Review 面板内的关闭与标签 × 同属用户关闭：末个内容标签关掉后回到新标签页。
+    commitSidePaneState((current) => closeGitSidePane(current), { userClose: true });
+  }, [commitSidePaneState, workspaceAbsPath]);
 
   const handleActivateSidePaneTab = useCallback(
     (tabId: string) => {
@@ -2064,18 +2080,21 @@ export function useAppPanels(options: {
         });
       } else {
         const liveScope = currentSidePaneScope();
-        commitSidePaneState((current) =>
-          closeSidePaneTabs(
-            current,
-            closingIds,
-            liveScope,
-            liveScope.ownerTaskId === scope.ownerTaskId
-              ? (preferredTabId ??
-                  (liveScope.ownerTaskId
-                    ? lastActiveSubagentTabByRootRef.current.get(liveScope.ownerTaskId)
-                    : null))
-              : undefined,
-          ),
+        // 关闭等待期间可能切换对话：是否回到新标签页由 commit 按完成时的 scope 与折叠态判定。
+        commitSidePaneState(
+          (current) =>
+            closeSidePaneTabs(
+              current,
+              closingIds,
+              liveScope,
+              liveScope.ownerTaskId === scope.ownerTaskId
+                ? (preferredTabId ??
+                    (liveScope.ownerTaskId
+                      ? lastActiveSubagentTabByRootRef.current.get(liveScope.ownerTaskId)
+                      : null))
+                : undefined,
+            ),
+          { userClose: true },
         );
       }
       logger.info("[App] 关闭右侧面板标签", { tabIds: closingIds, ...scope });
