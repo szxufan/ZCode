@@ -1,5 +1,26 @@
 # Changelog
 
+## [4.4.0](https://github.com/szxufan/ZCode/compare/v4.3.1...v4.4.0) (2026-12-15)
+
+### Features
+
+* **preview:** 预览面板已打开的文件跟随磁盘内容自动刷新 ([8bfee0a](https://github.com/szxufan/ZCode/commit/8bfee0acaa62ac6f53344e7b7f03b2409f6974d6))
+  * 文本、Markdown、SVG 源码与图片静默刷新并保留滚动位置；PDF、Office、PPTX 重新加载
+  * 文件被删除时显示文件缺失，重新写入后自动回显
+  * 注入的只读来源、代码评审与音视频不监听磁盘变化
+  * 同目录其它文件变化不触发重读；首次读取在监听注册完成后进行
+
+* **ui:** 侧栏关闭末标签回到新标签页 ([703a65c](https://github.com/szxufan/ZCode/commit/703a65c4ecc39a4d2dcd6d38f8311b88b894f7a5))
+  * 用户关闭末个内容标签（标签 ×、中键、右键菜单、标签总览、Cmd/Ctrl+W、面板内关闭）
+  * 关闭唯一的新标签页、面板已收起、生命周期关闭（归档/删除、main 关浏览器标签、
+  * Cmd/Ctrl+W 收敛顺序：内容标签 → 新标签页 → 收起 → 关窗 fallback。
+
+* **ui:** 顶栏目录入口与完整视图显示当前项目名 ([46e70cb](https://github.com/szxufan/ZCode/commit/46e70cbe93283d31f5cee37c33eea9c2f9731d15))
+  * 任务态顶部目录入口在目录图标后显示项目名，标题区不足 18rem 时回退纯图标
+  * 远程 workspace 入口显示目录图标、状态图标、项目名与设备名
+  * 侧边面板完整视图由 tab 栏的只读标签显示项目名
+  * 目录浮层在项目名与首个目录名不同时显示项目名行
+
 ## [4.3.1](https://github.com/szxufan/ZCode/compare/v4.3.0...v4.3.1) (2026-12-11)
 
 ### Bug Fixes
