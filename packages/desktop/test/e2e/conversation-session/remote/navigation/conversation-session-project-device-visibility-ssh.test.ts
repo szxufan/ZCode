@@ -234,6 +234,8 @@ describe(marker, () => {
     for (let index = 0; index < tasks.length; index++)
       await verifyDetails(tasks[index]!, devices[index]!.displayName);
     expect(await $("[data-workspace-device-name]").getText()).toBe(devices[1]!.displayName);
+    // 顶栏入口在设备名之前显示项目名（docs/ui/workspace-header-structure.md「顶部目录入口的项目名」）。
+    expect((await $("[data-workspace-project-name]").getText()).trim()).toBe(sharedName);
     // 已保存任务的项目固定；项目切换菜单只在新草稿中可用，不能用历史任务页面验证该入口。
     await row(b.identity).moveTo();
     await row(b.identity).$('[data-testid="virtual-project-create-task"]').click();

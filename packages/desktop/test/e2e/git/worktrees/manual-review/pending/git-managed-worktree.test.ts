@@ -21,7 +21,11 @@ import {
 import { DEFAULT_WORKSPACE, clearAppData, waitForWorkspaceApp } from "#e2e/helpers/desktop-app";
 import { E2E_REPLY_TOKEN } from "#e2e/helpers/conversation-session";
 import { releaseControlledReplay, waitForControlledReplay } from "#e2e/helpers/controlled-replay";
-import { openProjectMenuAction, startDraftFromProject } from "#e2e/helpers/project-sidebar";
+import {
+  openProjectMenuAction,
+  projectNameForWorkspace,
+  startDraftFromProject,
+} from "#e2e/helpers/project-sidebar";
 import {
   prepareV4ConversationE2E,
   selectV4TaskById,
@@ -134,7 +138,7 @@ async function waitForNewWorktree(known: readonly string[]): Promise<string> {
   return created!;
 }
 
-/** 顶部仅显示 worktree 图标；可访问名称和浮层保留身份，工作区仍是项目主目录。 */
+/** 顶部显示 worktree 图标加项目名、不显示 worktree ID；可访问名称和浮层保留身份，工作区仍是项目主目录。 */
 async function waitForHeaderWorktree(worktreeRoot: string): Promise<void> {
   const bucket = basename(dirname(worktreeRoot));
   let last = "";
@@ -156,7 +160,10 @@ async function waitForHeaderWorktree(worktreeRoot: string): Promise<void> {
   const trigger = $(`[data-testid="${TID_WORKSPACE_PATH}"]`);
   expect(await trigger.$("svg.lucide-folder-git-2").isExisting()).toBe(true);
   expect(await trigger.$("[data-worktree]").isExisting()).toBe(false);
-  expect((await trigger.getText()).trim()).toBe("");
+  // 入口文字只有项目名，不带 worktree ID（docs/ui/workspace-header-structure.md「顶部目录入口的项目名」）。
+  expect((await trigger.$("[data-workspace-project-name]").getText()).trim()).toBe(
+    projectNameForWorkspace(DEFAULT_WORKSPACE),
+  );
   // Escape 关闭后鼠标仍停在入口；先移出，再真实移入才能触发下一次 hover。
   await browser.action("pointer").move({ x: 600, y: 400, origin: "viewport" }).perform();
   await trigger.moveTo();

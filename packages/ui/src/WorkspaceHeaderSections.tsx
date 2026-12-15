@@ -15,6 +15,7 @@ import {
 import {
   WorkspaceGitDirectoryGroup,
   getDirectoryWorktreeId,
+  useWorkspaceProjectForTask,
   WorkspaceGitActionDialog,
   useWorkspaceGitDirectories,
 } from "@/WorkspaceHeaderSections/WorkspaceContextPath.js";
@@ -54,6 +55,7 @@ import {
   formatRemoteWorkspaceDisplayLabel,
   formatRemoteWorkspaceHeaderHostLabel,
 } from "@/lib/remoteWorkspaceHistory.js";
+import { getPathLeaf } from "@/lib/path.js";
 import { resolveWorkspaceHeaderProvider } from "@/lib/workspaceHeaderProvider.js";
 import { toast } from "@/components/ui/toast.js";
 import { useModelTrajectoryStore } from "@/store/modelTrajectoryStore.js";
@@ -80,7 +82,23 @@ export {
   type WorkspaceHeaderActionSectionProps,
 } from "@/WorkspaceHeaderSections/WorkspaceHeaderActionSection.js";
 
-export function WorkspaceHeaderTitleSection({
+/**
+ * 标题区外层占满剩余宽度并作为项目名的容器：项目名按标题区的实际可用宽度收缩，
+ * 侧栏收起后的左侧留白和右侧按钮数量都不改变它。空白处仍属于窗口拖拽区，
+ * 内层标题区保持按内容占宽且 no-drag。
+ */
+export function WorkspaceHeaderTitleSection(props: WorkspaceHeaderTitleSectionProps) {
+  return (
+    <div
+      data-workspace-header-title-area=""
+      className="@container/workspace-header-title flex min-w-0 flex-1 [app-region:drag]"
+    >
+      <WorkspaceHeaderTitleSectionContent {...props} />
+    </div>
+  );
+}
+
+function WorkspaceHeaderTitleSectionContent({
   variant,
   readOnlyReason,
   workspaceAbsPath,
@@ -293,10 +311,28 @@ export function WorkspaceHeaderTitleSection({
   const remoteStatusLabel = presentation.recovery
     ? intl.formatMessage({ id: presentation.recovery.messageId }, presentation.recovery.values)
     : intl.formatMessage({ id: presentation.shortMessageId });
-  const workspaceDisplayLabel = formatRemoteWorkspaceDisplayLabel(projectName, remoteTarget);
   const remoteDeviceName =
     formatRemoteDeviceName(remoteTarget ?? directoryTarget ?? undefined, sourceServerDisplayName) ??
     intl.formatMessage({ id: "workspaceSidebar.remoteProject" });
+  const isRemoteWorkspace = Boolean(
+    remoteWorkspaceHostLabel || workspaceIdentity?.trim() || remoteSessionId,
+  );
+  // 修复原因：草稿态由输入框上方的项目选择器显示项目名，首发后选择器随 Composer 迁移到正式会话而卸载；
+  // 顶部目录入口又只剩图标，侧栏收起或切到非项目视图后主内容区看不到当前项目名。
+  // 项目名只取 Host 的任务目录绑定（projectId 加所属 Host）在项目目录中的行，不按路径末级名推断；
+  // 本地与远程入口共用这一份绑定和切换任务时的锁存规则。
+  const headerProject = useWorkspaceProjectForTask({
+    directories,
+    allProjects: projectDirectory?.allProjects,
+    hostId,
+    workspacePath: workspaceAbsPath,
+    workspaceIdentity,
+    remoteSessionId,
+    hasTask: activeTaskId !== null,
+  });
+  const headerProjectName = headerProject?.name ?? null;
+  const workspaceDisplayLabel =
+    headerProjectName ?? formatRemoteWorkspaceDisplayLabel(projectName, remoteTarget);
   // worktree 任务的头部标识只读当前任务的 worktree 根目录（docs/git/worktree.md §3.7）。
   const managedWorktreeLabel =
     activeTaskMeta?.taskId === activeTaskId
@@ -312,9 +348,6 @@ export function WorkspaceHeaderTitleSection({
         fallbackLabel: intl.formatMessage({ id: "git.branchSwitcher.label" }),
       })
     : null;
-  const isRemoteWorkspace = Boolean(
-    remoteWorkspaceHostLabel || workspaceIdentity?.trim() || remoteSessionId,
-  );
   // 同步入口打开数据同步弹窗：设备取自 tab 的 workspace identity，MCP 按当前项目做 workspace 映射。
   const dataSync = useDataSyncEntry();
   const dataSyncSourceServerId = resolveDataSyncEntrySourceServerId({
@@ -433,9 +466,15 @@ export function WorkspaceHeaderTitleSection({
             <Button
               type="button"
               variant="ghost"
-              size={isRemoteWorkspace ? "sm" : compact ? "icon-sm" : "icon-md"}
+              size={
+                isRemoteWorkspace || headerProjectName !== null
+                  ? "sm"
+                  : compact
+                    ? "icon-sm"
+                    : "icon-md"
+              }
               className={
-                isRemoteWorkspace || managedWorktree
+                isRemoteWorkspace || managedWorktree || headerProjectName !== null
                   ? "min-w-0 gap-1.5 px-1.5 text-foreground-subtle"
                   : undefined
               }
@@ -443,7 +482,13 @@ export function WorkspaceHeaderTitleSection({
               data-testid={TID_WORKSPACE_PATH}
               data-workspace-abs-path={workspaceAbsPath}
               aria-description={isRemoteWorkspace ? remoteStatusLabel : undefined}
-              aria-label={[workspaceContextLabel, workspaceBranchLabel].filter(Boolean).join(" · ")}
+              aria-label={[
+                workspaceContextLabel,
+                isRemoteWorkspace ? remoteDeviceName : null,
+                workspaceBranchLabel,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
               onPointerEnter={(event) => {
                 if (event.pointerType !== "touch") setWorkspaceContextOpen(true);
               }}
@@ -466,26 +511,40 @@ export function WorkspaceHeaderTitleSection({
                 <FolderGit2 className="size-4 text-foreground-subtle" />
               ) : (
                 <ProjectFolderIcon
-                  rootCount={
-                    projectDirectory?.allProjects.find(
-                      (project) =>
-                        project.id === directories?.projectId &&
-                        project.hostId === (hostId ?? "local"),
-                    )?.roots.length ??
-                    directories?.paths.length ??
-                    1
-                  }
+                  rootCount={headerProject?.roots.length ?? directories?.paths.length ?? 1}
                   className="size-4 text-foreground-subtle"
                 />
               )}
-              {/* 顶部按钮只保留图标；ID 在浮层显示，避免挤占任务标题。 */}
+              {/* 图标后依次放次级信息：项目名，远程再加设备名；worktree ID 仍在浮层显示，不挤占任务标题。 */}
               {isRemoteWorkspace ? (
-                <>
-                  <RemoteConnectionStateIcon presentation={presentation} project />
-                  <span data-workspace-device-name="" className="max-w-32 truncate text-ui-sm">
-                    {remoteDeviceName}
-                  </span>
-                </>
+                <RemoteConnectionStateIcon presentation={presentation} project />
+              ) : null}
+              {/* 项目名按标题区可用宽度收缩：最多占 30% 且不超过 10rem。可用宽度不足 18rem（远程入口多一个
+                  状态图标，为 21rem）时隐藏，保证任务标题（主信息）至少保留约 124px。 */}
+              {headerProjectName ? (
+                <span
+                  data-workspace-project-name=""
+                  className={cn(
+                    "max-w-[min(10rem,30cqw)] truncate text-ui-sm",
+                    isRemoteWorkspace
+                      ? "@max-[21rem]/workspace-header-title:hidden"
+                      : "@max-[18rem]/workspace-header-title:hidden",
+                  )}
+                >
+                  {headerProjectName}
+                </span>
+              ) : null}
+              {/* 设备名保留用于区分不同设备上的同名项目；标题区不足 32rem 时先收起，浮层状态行仍显示。 */}
+              {isRemoteWorkspace ? (
+                <span
+                  data-workspace-device-name=""
+                  className={cn(
+                    "max-w-[min(8rem,24cqw)] truncate text-ui-sm text-remote-foreground-muted @max-[32rem]/workspace-header-title:hidden",
+                    headerProjectName && "ml-0.5",
+                  )}
+                >
+                  {remoteDeviceName}
+                </span>
               ) : null}
             </Button>
           </PopoverTrigger>
@@ -514,6 +573,21 @@ export function WorkspaceHeaderTitleSection({
                     <span>
                       {remoteDeviceName} · {remoteStatusLabel}
                     </span>
+                  </div>
+                ) : null}
+                {/* 项目名与首个目录名相同时目录组标题已承载该名称，不重复一行。 */}
+                {headerProjectName &&
+                (directories?.paths[0] === undefined ||
+                  headerProjectName !== getPathLeaf(directories.paths[0])) ? (
+                  <div
+                    data-workspace-project-row=""
+                    className="flex items-center gap-2 border-b border-border/50 px-2 py-2 text-ui-sm text-foreground-subtle"
+                  >
+                    <ProjectFolderIcon
+                      rootCount={headerProject?.roots.length ?? 1}
+                      className="size-4 shrink-0 text-foreground-subtle"
+                    />
+                    <span className="min-w-0 break-words">{headerProjectName}</span>
                   </div>
                 ) : null}
                 {!directories ? (

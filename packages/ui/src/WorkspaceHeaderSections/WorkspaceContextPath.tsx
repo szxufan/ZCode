@@ -1,5 +1,14 @@
-import type { GitRepositorySummary, GitBranchComparison } from "@zcode/shared";
+import {
+  remoteHostIdFromWorkspaceIdentity,
+  type GitRepositorySummary,
+  type GitBranchComparison,
+} from "@zcode/shared";
+import type { VirtualProject } from "@zcode/services";
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
+import {
+  useOptionalProjectSelectionDirectory,
+  ProjectFolderIcon,
+} from "@/project-sidebar/index.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { GitBranchSwitcher } from "@/GitBranchSwitcher.js";
@@ -9,7 +18,7 @@ import { Folder, FolderGit2, FileDiff } from "lucide-react";
 import { getWorktreeId } from "@/managed-worktrees/index.js";
 import { getPathLeaf } from "@/lib/path.js";
 import { logger } from "@/logger.js";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { formatWorkspaceContextPath } from "@/WorkspaceHeaderSections/workspaceContextPathFormat.js";
 
@@ -164,6 +173,105 @@ export function useWorkspaceGitDirectories({
     repositoriesOnly,
   ]);
   return state?.key === key && state.service === projectService ? state : null;
+}
+
+type WorkspaceGitDirectoriesBinding = NonNullable<ReturnType<typeof useWorkspaceGitDirectories>>;
+
+/** 任务所属的项目行：只认 Host 返回的 projectId 加所属 Host，不按路径末级名推断。 */
+function resolveWorkspaceProject(
+  directories: WorkspaceGitDirectoriesBinding | null,
+  allProjects: readonly VirtualProject[] | undefined,
+  hostId: string | null,
+): VirtualProject | null {
+  if (!directories?.projectId || !allProjects) return null;
+  return (
+    allProjects.find(
+      (project) => project.id === directories.projectId && project.hostId === (hostId ?? "local"),
+    ) ?? null
+  );
+}
+
+/**
+ * 修复原因：草稿态由输入框上方的项目选择器显示项目名，首发后选择器随 Composer 迁移到正式会话而卸载；
+ * 此前任务态只有侧栏项目行显示项目名，侧栏收起、切到非项目视图或进入完整视图后主内容区看不到当前项目名。
+ *
+ * 切换任务会按新任务重新解析目录绑定，期间 directories 为 null；同一 workspace 作用域内沿用上一次
+ * 解析成功的项目，避免标题随项目名消失再出现而横向跳动。作用域变化、绑定失败、Host 明确返回无归属
+ * 或回到草稿时立即失效，不跨 workspace、不跨 Host 沿用，也不给未归类任务借用上一个任务的项目。
+ */
+export function useWorkspaceProjectForTask({
+  directories,
+  allProjects,
+  hostId,
+  workspacePath,
+  workspaceIdentity,
+  remoteSessionId,
+  hasTask,
+}: {
+  directories: WorkspaceGitDirectoriesBinding | null;
+  allProjects: readonly VirtualProject[] | undefined;
+  hostId: string | null;
+  workspacePath: string;
+  workspaceIdentity?: string;
+  remoteSessionId?: string;
+  hasTask: boolean;
+}): VirtualProject | null {
+  const project = resolveWorkspaceProject(directories, allProjects, hostId);
+  const bindingUnknown = Boolean(directories?.error) || directories?.projectId === null;
+  const scope = JSON.stringify([workspacePath, workspaceIdentity, remoteSessionId, hostId]);
+  const latched = useRef<{ scope: string; project: VirtualProject } | null>(null);
+  if (bindingUnknown) {
+    if (latched.current?.scope === scope) latched.current = null;
+  } else if (project) {
+    latched.current = { scope, project };
+  }
+  if (!hasTask || bindingUnknown) return null;
+  return project ?? (latched.current?.scope === scope ? latched.current.project : null);
+}
+
+/**
+ * 完整视图 tab 栏里的只读项目名标签（docs/ui/side-pane-full-view.md）：完整视图不渲染顶栏，
+ * 当前项目名由它承担。它不是按钮，显式留在 tab 栏的窗口拖拽区；容器 `side-pane-tab-bar`
+ * 由 tab 栏的 TabsList 提供，宽度不足 55rem 时隐藏，给面板 tab 让出宽度。
+ */
+export function WorkspaceProjectLabel({
+  workspacePath,
+  workspaceIdentity,
+  remoteSessionId,
+  taskId,
+}: {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  remoteSessionId?: string;
+  taskId: string;
+}) {
+  const directories = useWorkspaceGitDirectories({
+    workspacePath,
+    workspaceIdentity,
+    remoteSessionId,
+    taskId,
+  });
+  const projectDirectory = useOptionalProjectSelectionDirectory();
+  const project = useWorkspaceProjectForTask({
+    directories,
+    allProjects: projectDirectory?.allProjects,
+    hostId: remoteHostIdFromWorkspaceIdentity(workspaceIdentity ?? ""),
+    workspacePath,
+    workspaceIdentity,
+    remoteSessionId,
+    hasTask: true,
+  });
+  if (!project) return null;
+  return (
+    <div
+      data-workspace-project-label=""
+      title={project.name}
+      className="flex h-7 min-w-0 max-w-[min(10rem,18cqw)] shrink-0 items-center gap-1.5 rounded-lg px-1.5 text-ui-sm text-foreground-subtle [app-region:drag] @max-[55rem]/side-pane-tab-bar:hidden"
+    >
+      <ProjectFolderIcon rootCount={project.roots.length} className="size-4 shrink-0" />
+      <span className="min-w-0 truncate">{project.name}</span>
+    </div>
+  );
 }
 
 function useDirectoryGit(path: string, revision: number) {

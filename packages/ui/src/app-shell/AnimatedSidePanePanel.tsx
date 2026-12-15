@@ -2,7 +2,15 @@
 import { toast } from "@/components/ui/toast.js";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 import { ServiceProvider, useComposerClientNamespace } from "@/hooks/useServices.js";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import type { IServiceAccessor } from "@zcode/services";
 import {
@@ -472,6 +480,8 @@ export function AnimatedSidePanePanel({
     conversationTitle: string;
     /** 侧栏收起时为左上角浮层按钮组留出的左侧留白（与 WorkspaceHeader 同一规则）。 */
     leadingInsetClassName?: string | false;
+    /** 对话 tab 之前的只读项目名标签；完整视图不显示 WorkspaceHeader，由它承担项目名。 */
+    projectLabel?: ReactNode;
     onSelectSurface: (surface: SidePaneFullViewSurface) => void;
   } | null;
   /** 面板内容区（tab 栏下方），完整视图的对话宿主按它定位。 */
@@ -1164,6 +1174,8 @@ export function AnimatedSidePanePanel({
                   style={captionControlsStyle}
                   className={cn(
                     "flex justify-start w-full rounded-none p-0 border-0 border-b border-border/50 bg-transparent shadow-none !h-12 overflow-hidden",
+                    // 完整视图的项目名标签按 tab 栏的内容盒宽度（不含 leadingInset 的左侧留白）决定显隐。
+                    fullView && "@container/side-pane-tab-bar",
                     fullView?.leadingInsetClassName,
                     // 独立面板将标签栏移至窗口顶部，需补充窗口拖拽区域；标签和按钮仍处理自身交互。
                     isDesktop &&
@@ -1175,6 +1187,11 @@ export function AnimatedSidePanePanel({
                     <div className="flex h-full shrink-0 items-center py-2 pl-2 pr-1">
                       {sidePaneTabOverview}
                     </div>
+                    {fullView?.projectLabel ? (
+                      <div className="flex h-full shrink-0 items-center">
+                        {fullView.projectLabel}
+                      </div>
+                    ) : null}
                     {fullView ? (
                       <div className="flex h-full shrink-0 items-center pr-1">
                         <SidePaneFullViewConversationTab

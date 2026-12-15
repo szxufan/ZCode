@@ -45,6 +45,7 @@ import {
 } from "@/v4/usePaneSessionPersistence.js";
 import { requestV4ComposerDraftWorkspaceTransfer } from "@/v4/composer/composerDraftWorkspaceTransfer.js";
 import { ProjectComposerMenu, ProjectDirectoryProvider } from "@/project-sidebar/index.js";
+import { WorkspaceProjectLabel } from "@/WorkspaceHeaderSections/WorkspaceContextPath.js";
 import { DesktopTopOverlay } from "@/DesktopTopOverlay.js";
 import { DesktopWindowFrame } from "@/DesktopWindowFrame.js";
 import { WorkspacePluginPreview } from "@/workspace-plugin-preview/index.js";
@@ -1745,6 +1746,15 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
               surface: activeFullView.surface,
               conversationTitle: fullViewConversationTitle,
               leadingInsetClassName: topOverlayLeadingInsetClassName,
+              // 完整视图不渲染 WorkspaceHeader，项目名由 tab 栏里的只读标签承担；草稿没有任务归属，不显示。
+              projectLabel: activeTaskId ? (
+                <WorkspaceProjectLabel
+                  workspacePath={workspaceAbsPath}
+                  workspaceIdentity={workspaceIdentity}
+                  remoteSessionId={workspaceRemoteSessionId}
+                  taskId={activeTaskId}
+                />
+              ) : null,
               onSelectSurface: fullViewController.setSurface,
             }
           : null

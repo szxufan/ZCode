@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "caseName": "workspace-header-project-name",
+  "spec": "./test/e2e/ui-shell/navigation/workspace-header-project-name.test.ts",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/ui-shell/workspace-header-project-name.json"
+  ],
+  "fileFixtures": [],
+  "requests": [
+    {
+      "id": "workspace-header-project-name-title-sidecar",
+      "kind": "common",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "任务创建后后台会请求生成标题；登记固定响应，避免缺少匹配触发后台网络重试干扰用例时序。"
+    },
+    {
+      "id": "workspace-header-project-name-reply",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "用例只验证顶栏目录入口的项目名，不依赖模型内容。"
+    }
+  ]
+}

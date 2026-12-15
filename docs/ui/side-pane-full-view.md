@@ -43,6 +43,7 @@
 - 左侧任务列表、左上角按钮组照常显示，侧边栏开关照常生效。侧边栏收起时，tab 栏左侧按 `WorkspaceHeader` 的同一规则为按钮组留白；侧边栏展开时不留白。
 - `WorkspaceHeader` 不显示，面板 tab 栏取代它成为内容区顶栏；Windows/Linux 的窗口按钮仍在面板右上角。
 - 对话 tab 固定在第一位：聊天图标 + 当前任务标题（草稿显示「新任务」），不能关闭、不能拖动排序，没有「⋯」菜单（任务菜单仍在退出完整视图后的标题栏）。tab 栏是窗口拖拽区（`app-region: drag`），对话 tab 必须显式标为 `no-drag`，否则真实鼠标点击会被当成拖动窗口。
+- 项目名标签（2026-12-15）：完整视图不显示 `WorkspaceHeader`，当前项目名由 tab 栏承担。总览按钮之后、对话 tab 之前显示只读的“项目图标 + 项目名”，不占用对话 tab 的宽度，不可点击，原生 `title` 给出完整名称；它不是按钮，显式标为 `drag`，仍属于 tab 栏的窗口拖拽区。数据与锁存规则同顶栏目录入口（见 [Workspace Header Structure](./workspace-header-structure.md)「顶部目录入口的项目名」）：只认 Host 的任务目录绑定，草稿、未归类任务、绑定失败或项目行尚未到达时整块不渲染。宽度按 tab 栏容器（`@container/side-pane-tab-bar`，内容盒不含侧栏收起后的左侧留白）计算：不足 `55rem` 时隐藏，显示时最大宽度为 `min(10rem, 18cqw)`，给面板 tab 留出可用宽度。验收：进入完整视图后标签显示项目名并位于对话 tab 之前；退出后标签消失、顶栏入口恢复；tab 栏收窄到 `55rem` 以下时标签隐藏。桌面 E2E：`ui-shell/navigation/manual-review/pending/workspace-header-project-name.test.ts`（HP-04）。
 - 点对话 tab：对话在面板内容区全宽显示（含底部终端）。点任意面板 tab：显示该 tab，同时出现浮动输入窗口。
 - 对话 tab 与面板 tab 之间切换时，宿主位置与尺寸在绘制前直接到位，输入框和回答气泡不得从整页尺寸收缩或跨屏移动。浮窗内部的展开、收起、聚焦操作栏与拖动松手后的吸附仍保留局部过渡；最小化与恢复沿用既有缩放淡入。单实例与草稿保持规则不变。
 - 面板外框在完整视图中是 `absolute inset-0 z-0`：只建立自己的层叠上下文，不抬高层级。插件 UI 页面不在面板 DOM 里，而是挂在 `body` 末尾的 fixed 停靠层（`[data-sandbox-page-parking]`，无 z-index）并按 tab 占位元素的坐标摆放；外框若用正的 z-index，会把不透明背景画在插件页面上面。对话内容都在宿主（`fixed z-30`）里，浮窗仍在插件页面之上。
