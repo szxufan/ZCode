@@ -27,7 +27,7 @@ import type { IFileService, IMediaPreviewService } from "@zcode/services";
 import { TID_PREVIEW_PANE, TID_PREVIEW_PANE_PARTIAL_HINT } from "@zcode/shared/test-ids";
 import { useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
-import { usePptxFileWatch } from "@/hooks/usePptxFileWatch.js";
+import { usePreviewFileWatch } from "@/hooks/usePreviewFileWatch.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { usePdfViewerLabels, usePptxViewerLabels } from "@/hooks/usePreviewViewerLabels.js";
 import {
@@ -60,7 +60,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
-import { PreviewPaneContent } from "@/previewPaneContent.js";
+import { PreviewPaneContent, resolveFileLinkFocusedRanges } from "@/previewPaneContent.js";
 import { PreviewPaneTextEditor, confirmAllUnsavedSessions } from "@/preview-pane/index.js";
 import {
   dispatchCodeCommentAddToChat,
@@ -544,6 +544,34 @@ export interface PreviewPaneReadSource {
   mediaPreviewService: IMediaPreviewService | null;
 }
 
+/**
+ * 需要监听磁盘变化的文件路径（docs/ui/preview-pane.md「文件变更自动刷新」）。
+ * 只监听从磁盘读取的文件源；注入的读取来源是只读快照，code-review 固定的是评审时的内容，
+ * 音视频重新准备播放地址会打断播放，内存内容不对应磁盘文件。
+ */
+export function resolvePreviewPaneWatchFilePath(
+  source: CodeViewerSource | null,
+  readSource: PreviewPaneReadSource | undefined,
+): string | null {
+  if (!source?.path || readSource) {
+    return null;
+  }
+  switch (source.type) {
+    case "file":
+      return inferMediaPreview(source.path) ? null : source.path;
+    case "pptx":
+    case "pdf":
+    case "image":
+      return source.path;
+    default:
+      return null;
+  }
+}
+
+// 文件变更后恢复滚动位置的重试帧数：代码行在 Shadow DOM 里异步渲染，与 CodeViewer
+// 文件链接定位的重试上限一致。
+const PREVIEW_PANE_SCROLL_RESTORE_MAX_FRAMES = 45;
+
 export function PreviewPane({
   source: rawSource,
   workspacePath,
@@ -657,6 +685,10 @@ export function PreviewPane({
     scrollHeight: 0,
     scrollTop: 0,
   });
+  // 与 filePreview state 同步更新：读取完成时用它区分首次打开和文件变更后的重读。
+  const filePreviewRef = useRef<FileTextSlice | null>(null);
+  // 文件变更后的重读记下的滚动位置，新内容提交后由滚动恢复 effect 消费。
+  const pendingScrollRestoreRef = useRef<number | null>(null);
   const previousRenderHeavyContentRef = useRef(renderHeavyContent);
   const resolvedTheme = resolveTheme(theme);
   const codeTheme =
@@ -672,13 +704,24 @@ export function PreviewPane({
   const showDocumentHeaderDivider = shouldShowPreviewPaneHeaderDivider(source);
   const pptxSourcePath = pptxSource?.path ?? null;
   const pptxReferenceNavigation = pptxSource?.referenceNavigation ?? null;
-  const pptxFileWatch = usePptxFileWatch({
-    // 外部读取来源是只读快照，不监听 workspace 文件变化。
-    filePath: readSource ? null : pptxSourcePath,
+  // 已打开的文件跟随磁盘内容：watcher 注册完成（ready）后才读，文件变更（reloadGeneration）时重读。
+  const fileWatch = usePreviewFileWatch({
+    filePath: resolvePreviewPaneWatchFilePath(source, readSource),
+    source,
     fileWatcherService,
   });
-  const pptxFileWatchReady = readSource ? true : pptxFileWatch.ready;
-  const pptxReloadGeneration = pptxFileWatch.reloadGeneration;
+  const fileWatchReady = fileWatch.ready;
+  const fileReloadGeneration = fileWatch.reloadGeneration;
+  // 尚未执行的文件链接定位仍由 CodeViewer 滚动（含内容刷新后的那一次），这时不做滚动恢复，
+  // 避免两个写入方互相覆盖。
+  const hasPendingFileLinkFocus = useMemo(
+    () =>
+      source?.type === "file" &&
+      source.focusRequestId !== undefined &&
+      source.focusRequestId !== appliedFocusRequestId &&
+      resolveFileLinkFocusedRanges(source.lineRanges, filePreview?.content ?? "") !== null,
+    [appliedFocusRequestId, filePreview, source],
+  );
   const diffFilePreviewSource = useMemo(
     () =>
       source?.type === "patch" || source?.type === "multi-file-diff"
@@ -1049,9 +1092,12 @@ export function PreviewPane({
     };
   }, [breadcrumb, headerContainer]);
 
+  // 切换文件或读取来源：清空上一份内容、回到顶部并进入加载态。fileService 或 intl 变化时下面的
+  // 读取 effect 会重读，这里先清空。文件变更后的重读不经过这里，旧内容保留到新内容读完
+  // （docs/ui/preview-pane.md「文件变更自动刷新」）。
   useEffect(() => {
-    let disposed = false;
-
+    pendingScrollRestoreRef.current = null;
+    filePreviewRef.current = null;
     preservedScrollMetricsRef.current = {
       scrollHeight: 0,
       scrollTop: 0,
@@ -1064,12 +1110,14 @@ export function PreviewPane({
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
+  }, [fileService, fileSource, intl]);
 
-    if (!fileSource) {
-      return () => {
-        disposed = true;
-      };
+  // 首次打开与每次文件变更事件共用同一个读取；目录 watcher 注册完成（ready）后才读。
+  useEffect(() => {
+    if (!fileSource || !fileWatchReady) {
+      return;
     }
+    let disposed = false;
 
     // 把传输分块直接当成多个文档解码和渲染，会在 UTF-8 字符中间产生乱码，
     // 同时让每块行号从 1 重置。文本预览只从 offset 0 读取 service 允许的上限这一段，不拼接分块；
@@ -1086,9 +1134,15 @@ export function PreviewPane({
         }
 
         const nextFileState = resolvePreviewPaneTextFileResult(result);
+        // 文件变更后的重读：记下当前位置，新内容提交后由滚动恢复 effect 还原。
+        if (filePreviewRef.current !== null) {
+          pendingScrollRestoreRef.current = scrollContainerRef.current?.scrollTop ?? null;
+        }
+        filePreviewRef.current = nextFileState.filePreview;
         setFilePreview(nextFileState.filePreview);
         setFileTooLarge(nextFileState.fileTooLarge);
         setFilePartial(nextFileState.filePartial);
+        setError(null);
       })
       .catch((readError: unknown) => {
         if (disposed) {
@@ -1096,6 +1150,12 @@ export function PreviewPane({
         }
 
         logger.error(`[PreviewPane] 读取文件失败 path=${fileSource.path}:`, readError);
+        // 读不到（含文件被删除）时清空内容并显示错误；目录 watcher 保留，文件恢复后自动回显。
+        filePreviewRef.current = null;
+        pendingScrollRestoreRef.current = null;
+        setFilePreview(null);
+        setFileTooLarge(false);
+        setFilePartial(false);
         setError(
           isPreviewPaneMissingFileError(readError)
             ? intl.formatMessage({ id: "codeViewer.fileMissing" })
@@ -1113,22 +1173,21 @@ export function PreviewPane({
     return () => {
       disposed = true;
     };
-  }, [fileService, fileSource, intl]);
+  }, [fileService, fileSource, fileWatchReady, fileReloadGeneration, intl]);
 
+  // 切换图片：清空上一张并进入加载态。文件变更后的重读不经过这里，旧图片保留到新图片读完。
   useEffect(() => {
-    let disposed = false;
-
-    if (!imageSource) {
-      setImagePreview(null);
-      setLoadingImagePreview(false);
-      return () => {
-        disposed = true;
-      };
-    }
-
-    setLoadingImagePreview(true);
     setImagePreview(null);
+    setLoadingImagePreview(Boolean(imageSource));
     setError(null);
+  }, [fileService, imageSource, intl]);
+
+  // 首次打开与每次文件变更事件共用同一个读取；目录 watcher 注册完成（ready）后才读。
+  useEffect(() => {
+    if (!imageSource || !fileWatchReady) {
+      return;
+    }
+    let disposed = false;
 
     void fileService
       .readMediaPreview({ path: imageSource.path })
@@ -1138,6 +1197,7 @@ export function PreviewPane({
         }
 
         setImagePreview(result);
+        setError(null);
       })
       .catch((previewError: unknown) => {
         if (disposed) {
@@ -1145,6 +1205,7 @@ export function PreviewPane({
         }
 
         logger.error(`[PreviewPane] 读取图片预览失败 path=${imageSource.path}:`, previewError);
+        setImagePreview(null);
         setError(
           isPreviewPaneMissingFileError(previewError)
             ? intl.formatMessage({ id: "codeViewer.fileMissing" })
@@ -1162,7 +1223,7 @@ export function PreviewPane({
     return () => {
       disposed = true;
     };
-  }, [fileService, imageSource, intl]);
+  }, [fileService, imageSource, fileWatchReady, fileReloadGeneration, intl]);
 
   useEffect(() => {
     let disposed = false;
@@ -1330,6 +1391,16 @@ export function PreviewPane({
       };
     }
 
+    if (!fileWatchReady) {
+      // 目录 watcher 注册完成前不读取（先监听后读），先回到加载态。
+      setPdfViewerSource(null);
+      setLoadingPdfPreview(true);
+      setError(null);
+      return () => {
+        disposed = true;
+      };
+    }
+
     setLoadingPdfPreview(true);
     setPdfViewerSource(null);
     setError(null);
@@ -1417,7 +1488,7 @@ export function PreviewPane({
     return () => {
       disposed = true;
     };
-  }, [fileService, pdfSource, intl]);
+  }, [fileService, fileWatchReady, fileReloadGeneration, pdfSource, intl]);
 
   useEffect(() => {
     let disposed = false;
@@ -1425,6 +1496,16 @@ export function PreviewPane({
     if (!officePreviewKind || source?.type !== "file") {
       setOfficePreview(null);
       setLoadingOfficePreview(false);
+      return () => {
+        disposed = true;
+      };
+    }
+
+    if (!fileWatchReady) {
+      // 目录 watcher 注册完成前不读取（先监听后读），先回到加载态。
+      setOfficePreview(null);
+      setLoadingOfficePreview(true);
+      setError(null);
       return () => {
         disposed = true;
       };
@@ -1469,7 +1550,7 @@ export function PreviewPane({
     return () => {
       disposed = true;
     };
-  }, [fileService, intl, officePreviewKind, source]);
+  }, [fileService, fileWatchReady, fileReloadGeneration, intl, officePreviewKind, source]);
 
   useEffect(() => {
     const navigation = pptxReferenceNavigation;
@@ -1511,7 +1592,7 @@ export function PreviewPane({
       };
     }
 
-    if (!pptxFileWatchReady) {
+    if (!fileWatchReady) {
       setPptxPreviewData(null);
       setLoadingPptxPreview(true);
       setError(null);
@@ -1605,11 +1686,47 @@ export function PreviewPane({
     return () => {
       disposed = true;
     };
-  }, [fileService, intl, pptxFileWatchReady, pptxReloadGeneration, pptxSourcePath]);
+  }, [fileService, intl, fileWatchReady, fileReloadGeneration, pptxSourcePath]);
 
   const handlePreviewContentScroll = useCallback(() => {
     rememberScrollMetrics();
   }, [rememberScrollMetrics]);
+
+  // 文件变更后的重读会让 CodeViewer 按内容哈希重新挂载，滚动位置随之丢失。代码行在 Shadow DOM
+  // 里异步渲染，高度要等几帧才回来，所以按帧恢复，直到够得着目标位置。
+  useLayoutEffect(() => {
+    const targetScrollTop = pendingScrollRestoreRef.current;
+    pendingScrollRestoreRef.current = null;
+    if (targetScrollTop === null || targetScrollTop <= 0 || hasPendingFileLinkFocus) {
+      return;
+    }
+    let frameId = 0;
+    let attempts = 0;
+    const restoreScrollTop = () => {
+      const container = scrollContainerRef.current;
+      // 重内容没有渲染（后台标签、面板收起）时没有滚动容器，位置由侧边面板原有的折叠恢复逻辑负责。
+      if (!container) {
+        return;
+      }
+      container.scrollTop = Math.min(
+        targetScrollTop,
+        Math.max(0, container.scrollHeight - container.clientHeight),
+      );
+      attempts += 1;
+      if (
+        container.scrollTop >= targetScrollTop ||
+        attempts >= PREVIEW_PANE_SCROLL_RESTORE_MAX_FRAMES
+      ) {
+        rememberScrollMetrics();
+        return;
+      }
+      frameId = requestAnimationFrame(restoreScrollTop);
+    };
+    frameId = requestAnimationFrame(restoreScrollTop);
+    return () => {
+      cancelAnimationFrame(frameId);
+    };
+  }, [filePreview, hasPendingFileLinkFocus, rememberScrollMetrics]);
 
   useLayoutEffect(() => {
     if (!renderHeavyContent) {

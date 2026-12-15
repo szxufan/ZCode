@@ -27,12 +27,98 @@ readSource 注入 ──> 调用方的实现（附件预览：attachment/read、
 ```
 
 - 注入的来源按只读快照处理：不显示文件动作（Open 下拉），视图菜单（Markdown 预览/源码、SVG、
-  自动换行）收进「更多」按钮；不能加代码评论；PPTX 不监听文件变化。
+  自动换行）收进「更多」按钮；不能加代码评论；不监听文件变化（范围见「文件变更自动刷新」）。
 - `defaultMarkdownViewMode` 指定 Markdown 打开时的默认视图，缺省 `preview`；附件预览传 `code`。
 - 注入来源需保持引用稳定，变化即重新读取。
 - 只有文件名、没有目录的路径不显示根目录，面包屑只显示文件名。
 
 附件预览的读取来源见 [chat-file-attachments](chat-file-attachments.md)「附件预览落点」。
+
+## 文件变更自动刷新
+
+在 Preview Pane 标签页中打开的文件必须跟随磁盘内容：Agent、外部编辑器或面板内编辑保存改写文件后，
+预览自动更新，不需要重新点击文件。监听复用 workspace Host 已有的
+`fileWatcherService.watch / onDynamicChange`，由 `packages/ui/src/hooks/usePreviewFileWatch.ts` 收口；
+不新增服务、协议或 RPC，也不引入轮询。PPTX 的重载规则见 [pptx-preview](pptx-preview.md)。
+
+```mermaid
+sequenceDiagram
+  participant FS as 磁盘（Agent / 外部编辑器 / 面板内保存）
+  participant W as fileWatcherService（workspace Host）
+  participant H as usePreviewFileWatch
+  participant L as PreviewPane 读取 effect
+  H->>W: watch(文件所在目录)
+  W-->>H: watcher id → ready
+  L->>W: 首次读取（先监听后读）
+  FS-->>W: 变更事件（150ms 防抖）
+  W-->>H: onDynamicChange(event)
+  H->>H: changedPath 命中或缺失 → reloadGeneration + 1
+  H-->>L: reloadGeneration 变化
+  L->>W: 重读
+  L->>L: 文本 / 图片替换内容并恢复 scrollTop；PDF / Office / PPTX 重建
+```
+
+- **监听范围**：从磁盘读取的文件源，即 `file`，以及直接传入的 `pptx`、`pdf`、`image` 类型。
+  `file` 里的音视频除外。监听对象是文件所在目录（非递归），兼容「临时文件 + 原子 rename」的保存方式。
+- **不监听**：
+  - 注入的读取来源（附件预览、输入框 Blob、本机路径快照）按只读快照处理；
+  - `code-review` 固定的是评审时的内容，跟随磁盘会让评论行号失去意义；
+  - 音视频（`media`，以及路径为音视频的 `file`）播放中途重新准备播放地址会打断播放；
+  - `text`、`patch`、`multi-file-diff`、`agent-turn-review`、`repository-review` 的内容在内存里，不对应磁盘文件。
+- **状态所有者**：`ready` 与 `reloadGeneration` 是 `usePreviewFileWatch` 的局部状态；文件内容仍只存在于
+  `PreviewPane` 的组件 state。预览刷新是 renderer-local 投影，不进入 store、task/session snapshot、
+  desktop continuous 或 web remote replayable 消息流。
+- **首次读取**：watcher 注册完成（`ready`）后才开始读取，避免订阅建立前的保存事件让预览长期停在旧版本。
+  不监听的来源恒为 `ready`。
+- **目标过滤**：`FileWatchEvent.changedPath` 可选；明确为其它文件时忽略，缺失（旧 Host、平台未返回文件名、
+  同一防抖窗口含多个路径）时保守重读。
+- **并发**：watcher 事件只增加 `reloadGeneration`；被清理的 effect 不再提交内容、错误或 loading 状态。
+- **刷新表现**：
+  - 文本、Markdown 与 SVG 源码、图片静默刷新：新内容读完才替换旧内容，不出现加载态。
+  - 代码视图保留滚动容器的像素位置，不按行对齐；文件变短时按新的可滚动范围钳位。内容在 Shadow DOM 里
+    异步渲染，恢复按帧重试，上限与文件链接定位一致（45 帧）。Markdown 渲染预览的滚动容器不重建，
+    位置由浏览器保留；SVG 渲染预览与图片没有滚动。
+  - PDF、Office 与 PPTX 沿用重新加载：清空当前内容并进入加载态，读完后重建，回到各自的初始视图。
+  - 文件链接的行号定位不因刷新重复执行（见「带行号的文件链接」）；尚未执行的定位请求仍由 CodeViewer
+    执行，此时不做滚动恢复。
+- **失败与恢复**：重读失败（含文件被删除）时清空内容并显示既有的读取错误文案，文件缺失为
+  `codeViewer.fileMissing`。目录 watcher 保留，文件重新出现后自动恢复，从文件开头显示。
+- **与编辑会话的关系**：只读快照始终由面板级监听跟随磁盘，退出编辑态后显示的就是最新磁盘内容。
+  Monaco 编辑会话（`PreviewPaneTextEditor`，见
+  [file-preview-inline-editing](../file-preview-inline-editing.md)）不改：它用自己的目录监听做冲突判定，
+  不读取面板的只读快照。编辑期间同一目录存在两个非递归 watcher，退出编辑时释放编辑器那一个。
+- **生命周期**：每个打开的文件标签一个 watcher，标签关闭（组件卸载）即 `unwatch`。`source` 对象引用变化
+  （重新点击同一路径）或 `fileWatcherService` 实例变化（远程重连、Host 替换）时释放旧 watcher 再注册；
+  只是 `source` 引用变化时保留 `ready` 与 `reloadGeneration`，读取方不会把重新点击当成一次磁盘变更。
+  侧栏标签页常驻挂载，后台标签同样监听并重读，只是不渲染重内容。
+- **本地 / 远程**：继续通过 `useWorkspaceServices(workspacePath, remoteSessionId, workspaceIdentity)` 选择
+  已有 Host 的 watcher 与 file service，不读取本机同路径文件。
+- **已知边界**：监听目录本身被删除或替换时，Host 关闭该 watcher，协议没有关闭通知，预览不会自动恢复；
+  重新点击文件会重新注册。已添加的代码评论按行号锚定，刷新后不随内容对齐（与重新打开文件一致）；
+  正在填写的评论草稿不受刷新影响。
+
+### 验收场景
+
+| 场景 | 操作 | 预期 |
+| --- | --- | --- |
+| 文本修改 | 打开文本文件后，在外部改写首行并追加行 | 不点击 UI，预览显示新首行与新行数，中途没有加载态 |
+| 滚动位置 | 滚到中部后只在文件末尾追加内容 | 新末行出现后滚动位置保持不变（误差不超过 2px） |
+| 删除与恢复 | 删除已打开的文件，再重新写入 | 先显示文件缺失文案且没有代码行，重建后自动回显 |
+| 图片覆盖 | 打开图片后用另一尺寸的图片覆盖 | 预览显示新图片（`naturalWidth` 随之变化） |
+| Markdown | 滚到中部后覆盖 `.md` 的标题（正文不变） | 渲染预览显示新标题，滚动位置保持不变 |
+| PDF | 打开 1 页 PDF 后覆盖为 2 页 | 预览重新加载，工具栏页数从 1 变为 2 |
+| Office / PPTX | 覆盖已打开的文档 | 进入加载态后显示新内容，回到初始视图 |
+| 同目录其它文件 | 修改同目录的另一个文件（事件带 `changedPath`） | 不重读 |
+| 编辑会话退出 | 面板内编辑、保存、退出编辑 | 只读视图显示保存后的内容 |
+| 编辑中外部修改 | 编辑期间 Agent 改写同一文件 | 冲突提示与 [file-preview-inline-editing](../file-preview-inline-editing.md) 一致 |
+| 附件与代码评审 | 打开附件预览或代码评审后改写磁盘文件 | 预览不变 |
+| 后台标签 | 文件标签处于后台时改写文件 | 切回后显示新内容 |
+| 远程工作区 | 改写 SSH / WSL / Docker 工作区里的已打开文件 | 经远端 Host 的 watcher 重读，不读取本机同路径文件 |
+| 关闭标签 | 关闭文件标签后改写文件 | 不再触发读取，Host watcher 数量回落 |
+
+候选 E2E `packages/desktop/test/e2e/workspace/files/manual-review/pending/workspace-file-preview-auto-refresh.test.ts`
+覆盖文本修改、滚动位置、删除与恢复、图片覆盖、Markdown、PDF、编辑会话退出、编辑中外部修改；
+其余场景（Office / PPTX 重载、附件与代码评审、后台标签、远程工作区、关闭标签）靠运行时验收。
 
 ## 文件与文本渲染规则
 
@@ -134,6 +220,7 @@ readSource 注入 ──> 调用方的实现（附件预览：attachment/read、
 ## 相关文件
 
 - `packages/ui/src/PreviewPane.tsx`：pane 壳、面包屑、视图切换和文件读取生命周期
+- `packages/ui/src/hooks/usePreviewFileWatch.ts`：已打开文件所在目录的 watcher 订阅，以 `ready` 与 `reloadGeneration` 驱动各读取 effect 重读
 - `packages/ui/src/components/ui/code-viewer.tsx`：通用 `CodeViewer` Shiki 代码查看组件，负责逐行渲染、sticky 行号和换行策略；side pane 和后续 markdown 代码块复用同一入口
 - `packages/ui/src/components/ui/pdf-viewer.tsx`：通用 `PdfViewer` PDF 只读预览组件，负责按页渲染与滚动浏览；由 preview pane 的 `pdf` source 分派使用，不承担编辑能力，详见 `docs/ui/pdf-viewer.md`
 - `packages/ui/src/previewPanePdfContent.tsx`：pdf 正文薄包装，懒加载 `PdfViewer`（react-pdf 体积较大，只在首次打开 PDF 预览时进入 bundle）

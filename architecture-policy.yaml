@@ -2674,3 +2674,7 @@ exceptions:
     rule: unmanaged-new-file
     paths: [packages/desktop/src/main/desktopWindowTransform.ts]
     reason: v4.2.0 已合入的 Linux 窗口缩放/拖动状态跟踪器（commit 3f367f4680），位于既有的 desktopWindowChrome.ts 同目录并仅由其调用以在非拖动期间移除外壳 clip-path；原提交漏登架构例外，不新增模块边界，接管整个 desktop 主进程目录不在本次开源同步范围内。
+  - id: preview-file-watch-hook-rename
+    rule: unmanaged-new-file
+    paths: [packages/ui/src/hooks/usePreviewFileWatch.ts]
+    reason: 已准入的上游存量 usePptxFileWatch.ts 重命名为 usePreviewFileWatch.ts，并从只服务 PPTX 推广为预览面板各文件类型共用的目录监听（docs/ui/preview-pane.md「文件变更自动刷新」）：只订阅既有 fileWatcherService，以 ready / reloadGeneration 驱动 PreviewPane 已有的读取 effect 重读，不新增 owner、协议、状态或写入路径。git 的重命名相似度只有 52%，后续再改几行就会低于阈值而被判为新增文件，所以按路径登记；接管整个 ui 未受管模块不在本次范围内。

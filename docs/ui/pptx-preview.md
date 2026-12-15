@@ -51,6 +51,9 @@ XLSX、DOCX 相同的通用“在外部编辑器打开”按钮；该操作离�
 生命周期。不能把 watcher、文件读取或预览状态放进 desktop main、relay、Agent runtime 或 conversation
 snapshot。
 
+监听订阅由各文件类型共用的 `usePreviewFileWatch` 提供，监听范围、目标过滤与生命周期见
+[preview-pane](preview-pane.md)「文件变更自动刷新」；本节只保留 PPTX 特有的重载状态组合。
+
 ```text
 open PPTX tab
   -> workspace-scoped fileWatcherService.watch(parent directory)

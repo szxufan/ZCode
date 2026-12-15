@@ -107,7 +107,7 @@ export function getPreviewPaneErrorTextClass(
  * 起始行超出行数的段丢弃；全部丢弃时返回 null，预览照旧从开头显示，不报错
  * （docs/ui/preview-pane.md「带行号的文件链接」）。
  */
-function resolveFileLinkFocusedRanges(
+export function resolveFileLinkFocusedRanges(
   lineRanges: readonly CodeCommentRange[] | undefined,
   content: string,
 ): CodeCommentRange[] | null {
