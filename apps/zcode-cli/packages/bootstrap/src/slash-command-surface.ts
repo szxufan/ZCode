@@ -1,5 +1,3 @@
-import { BUILTIN_ZCODE_SLASH_COMMAND_HELP_ENTRIES } from "@zcode/shared";
-
 /**
  * App `/` 面板与加号菜单按本顺序展示（UI 不维护排序白名单）。`workflow` 紧随 `goal`：两者都是
  * 「开启一段工作」的入口（docs/ui/chat-composer-action-menu.md「工作流入口」）；它受灰度门约束，
@@ -12,20 +10,6 @@ export const APP_PROTOCOL_VISIBLE_BUILTIN_SLASH_COMMAND_NAMES = [
   "init",
 ] as const;
 
-// Plan 由 Composer 本地操作提供，保留名称以防自定义命令接管该入口。
-const EXTRA_RESERVED_SLASH_COMMAND_NAMES = ["compress", "plan"] as const;
-
-const RESERVED_SLASH_COMMAND_NAMES = new Set(
-  BUILTIN_ZCODE_SLASH_COMMAND_HELP_ENTRIES.flatMap((entry) => [
-    entry.name,
-    ...(entry.aliases ?? []),
-  ]).concat([...EXTRA_RESERVED_SLASH_COMMAND_NAMES]),
-);
-
-export function normalizeZCodeSlashCommandName(name: string): string {
-  return name.trim().replace(/^\/+/, "").toLowerCase();
-}
-
-export function isReservedZCodeSlashCommandName(name: string): boolean {
-  return RESERVED_SLASH_COMMAND_NAMES.has(normalizeZCodeSlashCommandName(name));
-}
+// 保留名判断的唯一实现在 @zcode/shared：Renderer 的客户端命令目录（输入框内展开自定义命令）
+// 与这里必须用同一份名单，否则同名自定义命令会在一端被接管、另一端漏出。原导出名不变。
+export { isReservedZCodeSlashCommandName, normalizeZCodeSlashCommandName } from "@zcode/shared";

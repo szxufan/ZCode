@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "caseName": "conversation-session-custom-command-inline-expansion",
+  "spec": "./test/e2e/conversation-session/composer/conversation-session-custom-command-inline-expansion.test.ts",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/conversation-session/conversation-session-custom-command-inline-expansion.json"
+  ],
+  "fileFixtures": [],
+  "requests": [
+    {
+      "id": "cmdx-title-sidecar",
+      "kind": "common",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "固定标题旁路响应，避免依赖 legacy fixture 或触发后台网络重试。"
+    },
+    {
+      "id": "cmdx-01-edited-reply",
+      "description": "面板选中后编辑过的展开正文发送给模型的回复。",
+      "kind": "main",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "固定文本回复，验证输入框里编辑后的展开正文原样到达模型，会话正常收口。"
+    },
+    {
+      "id": "cmdx-02-typed-reply",
+      "description": "手打命令在客户端展开后发送给模型的回复。",
+      "kind": "main",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "固定文本回复，验证占位符已按参数替换，且模型请求里没有命令头。"
+    },
+    {
+      "id": "cmdx-04-slow-turn",
+      "description": "Agent 忙时的首轮可控慢流，稳定制造 running 窗口。",
+      "kind": "main",
+      "source": "synthetic",
+      "timingPolicy": "controlled-stream",
+      "syntheticReason": "排队展开需要 running 窗口入队，再由「立即发送」消费该项；首轮由 stop barrier 收口。"
+    },
+    {
+      "id": "cmdx-04-queued-reply",
+      "description": "「立即发送」的排队命令以展开文本重发后模型的回复。",
+      "kind": "main",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "固定文本回复，证明排队项以展开文本到达模型，会话正常收口。"
+    }
+  ]
+}

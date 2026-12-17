@@ -86,7 +86,10 @@ import {
 } from "@/components/workflow-timeline/workflowRunSettings.js";
 import { useWorkflowRunJournalSummaries } from "@/hooks/useWorkflowRunJournalSummaries.js";
 import { usePlanIdentitySnapshot } from "@/hooks/usePlanIdentitySnapshot.js";
-import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import {
+  useBaseWorkspaceServices,
+  useWorkspaceServicesResolution,
+} from "@/hooks/useWorkspaceServices.js";
 import { selectGenUiModelContext } from "@zcode/shared/gen-ui";
 import { useWorkspaceHomePath } from "@/hooks/useWorkspaceHomePath.js";
 import { prepareWorkspaceWithZCodeSessionService } from "@/hooks/useWorkspacePrepare.js";
@@ -232,6 +235,11 @@ import {
   type V4VisibleSlashCommand,
 } from "@/v4/slashCommands.js";
 import { useSlashCommands } from "@/hooks/useSlashCommands.js";
+import { expandTypedCustomCommand, parseTypedSlashCommandInvocation } from "@/lib/slashCommands.js";
+import {
+  loadTypedCustomCommandCatalog,
+  useCustomCommandCatalogStore,
+} from "@/store/customCommandCatalogStore.js";
 import { useV4Conversation } from "@/v4/V4ConversationContext.js";
 import { useConversationProjection } from "@/v4/useConversationProjection.js";
 import { usePendingCommandRecovery } from "@/v4/usePendingCommandRecovery.js";
@@ -2250,6 +2258,35 @@ export function SessionPane({
     sessionId,
   ]);
 
+  // 客户端命令目录（输入框内展开自定义命令）：进入 workspace 或目录失效后重新拉取。
+  // 本机用户命令走本机 Host，项目级命令走 workspace 所在主机，远程项目因此也能用本机命令。
+  const customCommandServices = useWorkspaceServicesResolution(
+    workspacePath,
+    remoteSessionId,
+    workspaceIdentity,
+  );
+  const customCommandCatalogGeneration = useCustomCommandCatalogStore((state) => state.generation);
+  const loadCustomCommandCatalog = useCustomCommandCatalogStore((state) => state.load);
+  useEffect(() => {
+    if (!customCommandServices.rpcReady) return;
+    void loadCustomCommandCatalog({
+      baseServices: baseWorkspaceServices,
+      isRemoteWorkspace: customCommandServices.isRemoteTarget,
+      workspaceIdentity,
+      workspacePath,
+      workspaceServices: customCommandServices.services,
+    });
+  }, [
+    baseWorkspaceServices,
+    customCommandCatalogGeneration,
+    customCommandServices.isRemoteTarget,
+    customCommandServices.rpcReady,
+    customCommandServices.services,
+    loadCustomCommandCatalog,
+    workspaceIdentity,
+    workspacePath,
+  ]);
+
   const chatLoadingBlockedByInteraction = hasChatLoadingBlockingInteraction(
     snapshot?.pendingInteractions ?? [],
   );
@@ -2982,13 +3019,27 @@ export function SessionPane({
           onAcceptedSelection?.();
         return ack;
       };
+      // 自定义命令在客户端展开（docs/specs/composer-custom-command-inline-expansion.md）：
+      // 手打 `/名字 参数` 命中客户端目录时，发给 Agent 的是展开文本，用户消息仍显示原文。
+      const typedCommand = parseTypedSlashCommandInvocation(text);
+      const clientCommandExpansion = typedCommand
+        ? expandTypedCustomCommand(
+            text,
+            await loadTypedCustomCommandCatalog({
+              name: typedCommand.name,
+              workspaceIdentity,
+              workspacePath,
+            }),
+          )
+        : null;
+      const promptText = clientCommandExpansion?.text ?? text;
       // 进入 barrier 前已经冻结；等待配置/附件期间不再回读 Composer 或 Session。
       let submission = options?.submission ?? null;
       const heldQueueDisposition = options?.heldQueueDisposition;
       const expectedHeldQueueItemIds = options?.expectedHeldQueueItemIds;
       const readyAttachments = options?.attachments ?? [];
       const contextAttachmentCount = options?.contextAttachmentCount ?? 0;
-      const inputIntent = resolveConversationSubmission(text, readyAttachments, {
+      const inputIntent = resolveConversationSubmission(promptText, readyAttachments, {
         contextAttachmentCount,
         enabledCommandNames:
           sessionId &&
@@ -3169,7 +3220,8 @@ export function SessionPane({
       const ack = await dispatchSubmissionCommand(
         "sendText",
         {
-          text,
+          text: promptText,
+          ...(clientCommandExpansion ? { displayText: clientCommandExpansion.displayText } : {}),
           ...submission,
           ...(options?.requestedDelivery ? { requestedDelivery: options.requestedDelivery } : {}),
           conversationQuotes: options?.conversationQuotes,
@@ -3236,6 +3288,8 @@ export function SessionPane({
       sessionId,
       settleCurrentQueueInputs,
       waitForDraftSession,
+      workspaceIdentity,
+      workspacePath,
     ],
   );
 

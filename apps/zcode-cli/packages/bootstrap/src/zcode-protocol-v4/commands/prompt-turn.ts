@@ -116,6 +116,11 @@ export function resolveTurnModelAdmissionMessage(
 
 export interface StartPromptTurnParamsBase {
   content: string;
+  /**
+   * 用户消息的展示与持久化原文。自定义命令在客户端展开时，content 是展开文本，
+   * 这里是用户输入的 `/名字 参数`；缺省时用户消息就是 content。
+   */
+  displayText?: string;
   /** v4 锚点：inputId=queryId=commandId（权威数据 sourceCommandId 对账）。 */
   inputId: string;
   /** 附件命令面：AttachmentRef 已在 handler 层映射为 core TurnAttachment。 */
@@ -280,6 +285,7 @@ async function startPromptTurnAfterPreflight(
           offPeakRunType: params.offPeakRunType,
         }),
         intent: params.intent,
+        ...(params.displayText ? { displayText: params.displayText } : {}),
         ...(params.modelExecution ? { modelExecution: params.modelExecution } : {}),
         ...(params.sharedContextRefs ? { sharedContextRefs: params.sharedContextRefs } : {}),
         ...(turnToolDisallowlist ? { toolDisallowlist: turnToolDisallowlist } : {}),

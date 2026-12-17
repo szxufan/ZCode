@@ -218,15 +218,18 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
         await preparePromptBoundary(options);
         options = deps.cliDefaultSelection?.prepareInput(options) ?? options;
         const prepared = await prepareRuntimePrompt(promptInput, options);
+        // 展示原文优先取发送端传入的 displayText（自定义命令已在客户端展开），否则取用户输入；
+        // 与发给模型的文本相同时不必另存一份。输入历史同样记录用户原文，不能写入展开后的正文。
+        const displayInput = options?.displayText ?? promptInput.text;
         const result = await deps.runtime.admitPrompt(prepared.input, prepared.storedAttachments, {
           ...options,
           delivery,
           traceContext: options?.traceContext ?? deps.traceContext,
-          ...(prepared.input !== promptInput.text ? { displayInput: promptInput.text } : {}),
+          ...(displayInput !== prepared.input ? { displayInput } : {}),
         });
         if (result.kind === "started") {
           await recordAcceptedInputHistory(
-            promptInput.text,
+            displayInput,
             "prompt",
             options?.traceContext ?? deps.traceContext,
             prepared.storedAttachments,
@@ -241,7 +244,7 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
         unsubscribe?.();
         if (result.kind === "queued") {
           await recordAcceptedInputHistory(
-            promptInput.text,
+            displayInput,
             "steered_input",
             options?.traceContext ?? deps.traceContext,
             prepared.storedAttachments,

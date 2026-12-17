@@ -1,7 +1,37 @@
 import type { TuiSlashCommandSuggestion } from "@zcode/tui";
-import { expandCliCustomCommandPrompt } from "./custom-command-expand.js";
+import { buildCustomCommandPromptText } from "@zcode/shared";
 
 const customCommandNotFoundPattern = /not found/i;
+
+interface CliCustomCommandContent {
+  content: string;
+  metadata: {
+    name: string;
+    plugin?: { dataPath: string; id: string; name: string; rootPath: string };
+    scope: string;
+    skills?: string[];
+    source: string;
+  };
+}
+
+/** TUI/headless 的命令展开：与 App 协议路径同一实现（@zcode/shared），带 Agent 侧头部。 */
+export function expandCliCustomCommandPrompt(input: {
+  args: string;
+  command: CliCustomCommandContent;
+}): { prompt: string } {
+  const { metadata } = input.command;
+  const built = buildCustomCommandPromptText({
+    args: input.args,
+    body: input.command.content,
+    commandName: metadata.name,
+    scope: metadata.scope,
+    source: metadata.source,
+    ...(metadata.skills ? { skills: metadata.skills } : {}),
+    ...(metadata.plugin ? { plugin: metadata.plugin } : {}),
+    withCommandHeader: true,
+  });
+  return { prompt: built.text };
+}
 
 export type CommandCenterCustomCommandListOutcome = {
   commands: CommandCenterCustomCommand[];

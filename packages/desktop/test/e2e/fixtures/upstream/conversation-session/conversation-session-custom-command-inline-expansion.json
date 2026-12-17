@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "caseName": "conversation-session-custom-command-inline-expansion",
+  "spec": "./test/e2e/conversation-session/composer/conversation-session-custom-command-inline-expansion.test.ts",
+  "fixtures": [
+    {
+      "id": "cmdx-title-sidecar",
+      "description": "本例标题旁路响应。",
+      "metadata": {
+        "kind": "common",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "固定标题旁路响应，避免依赖 legacy fixture 或触发后台网络重试。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": ["Generate a concise title", "E2E_CMDX_"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "id": "cmdx-title-sidecar",
+          "inputTokens": 64,
+          "outputTokens": 8,
+          "text": "{\"title\":\"Custom Command Inline Expansion\"}"
+        }
+      }
+    },
+    {
+      "id": "cmdx-01-edited-reply",
+      "description": "面板选中后编辑过的展开正文发送给模型的回复。",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "固定文本回复，验证输入框里编辑后的展开正文原样到达模型，会话正常收口。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "lastUserMessageIncludes": [
+          "E2E_CMDX_EDIT",
+          "Inline fixture: review $ARGUMENTS and check $1."
+        ],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "id": "cmdx-01-edited-reply",
+          "inputTokens": 96,
+          "outputTokens": 8,
+          "text": "E2E_CMDX_INLINE_DONE"
+        }
+      }
+    },
+    {
+      "id": "cmdx-02-typed-reply",
+      "description": "手打命令在客户端展开后发送给模型的回复。",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "固定文本回复，验证占位符已按参数替换，且模型请求里没有命令头。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "lastUserMessageIncludes": [
+          "E2E_CMDX_LOGIN",
+          "Typed fixture: review E2E_CMDX_LOGIN module, focusing on E2E_CMDX_LOGIN."
+        ],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "id": "cmdx-02-typed-reply",
+          "inputTokens": 80,
+          "outputTokens": 8,
+          "text": "E2E_CMDX_TYPED_DONE"
+        }
+      }
+    },
+    {
+      "id": "cmdx-04-slow-turn",
+      "description": "Agent 忙时的首轮可控慢流，稳定制造 running 窗口。",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "controlled-stream",
+        "source": "synthetic",
+        "syntheticReason": "排队展开需要 running 窗口入队，再由「立即发送」消费该项；首轮由 stop barrier 收口。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "lastUserMessageIncludes": ["E2E_CMDX_SLOW"],
+        "lastUserMessageExcludes": ["E2E_CMDX_STAGING"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "statusMessage": "OK",
+        "headers": {
+          "cache-control": "no-cache",
+          "content-type": "text/event-stream; charset=utf-8"
+        },
+        "chunks": [
+          {
+            "offsetMs": 0,
+            "text": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"cmdx-04-slow-turn\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-v4-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":80,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n\n"
+          },
+          {
+            "offsetMs": 250,
+            "text": "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+          },
+          {
+            "offsetMs": 500,
+            "text": "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"E2E_CMDX_SLOW_STREAMING \"}}\n\n"
+          },
+          {
+            "offsetMs": 45000,
+            "text": "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+          },
+          {
+            "offsetMs": 45100,
+            "text": "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":80,\"output_tokens\":4,\"service_tier\":\"standard\"}}\n\n"
+          },
+          {
+            "offsetMs": 45200,
+            "text": "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+          }
+        ],
+        "text": {
+          "id": "cmdx-04-slow-turn",
+          "inputTokens": 80,
+          "outputTokens": 4,
+          "text": "E2E_CMDX_SLOW_STREAMING"
+        }
+      }
+    },
+    {
+      "id": "cmdx-04-queued-reply",
+      "description": "「立即发送」的排队命令以展开文本重发后模型的回复。",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "固定文本回复，证明排队项以展开文本到达模型，会话正常收口。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "lastUserMessageIncludes": ["E2E_CMDX_STAGING", "Queued fixture: deploy E2E_CMDX_STAGING."],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "id": "cmdx-04-queued-reply",
+          "inputTokens": 80,
+          "outputTokens": 8,
+          "text": "E2E_CMDX_QUEUED_DONE"
+        }
+      }
+    }
+  ]
+}

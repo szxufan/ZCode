@@ -8,6 +8,15 @@ import type {
   ZCodeCommand,
 } from "@zcode/shared";
 import type { ICommandsService } from "@zcode/services";
+import { useCustomCommandCatalogStore } from "@/store/customCommandCatalogStore.js";
+
+/**
+ * 命令文件被设置页改动后，输入框的客户端命令目录随之失效并重新拉取。
+ * 目录是 commandsService.list 的派生缓存，设置页是它唯一的写入方。
+ */
+function invalidateCustomCommandCatalog() {
+  useCustomCommandCatalogStore.getState().invalidate();
+}
 
 interface CommandsStoreState {
   workspacePath: string | null;
@@ -171,6 +180,7 @@ export const useCommandsStore = create<CommandsStoreState>((set, get) => ({
       const { command } = await commandsService.writeCommandFile(params);
       // 写入在发起时的 target host 上已完成，但期间若切了 Scope，
       // 结果不能再合并进当前 target 的投影，否则列表混入别的 host 的命令。
+      invalidateCustomCommandCatalog();
       if (currentListKey(get) !== key) return command;
       const { commands, userCommands } = get();
       set({
@@ -191,6 +201,7 @@ export const useCommandsStore = create<CommandsStoreState>((set, get) => ({
     set({ operatingCommandId: params.commandId, error: null });
     try {
       const { command } = await commandsService.updateCommandFile(params);
+      invalidateCustomCommandCatalog();
       if (currentListKey(get) !== key) {
         set({ operatingCommandId: null });
         return command;
@@ -218,6 +229,7 @@ export const useCommandsStore = create<CommandsStoreState>((set, get) => ({
     set({ operatingCommandId: params.commandId, error: null });
     try {
       await commandsService.deleteCommandFile(params);
+      invalidateCustomCommandCatalog();
       if (currentListKey(get) !== key) {
         set({ operatingCommandId: null });
         return true;
@@ -245,6 +257,7 @@ export const useCommandsStore = create<CommandsStoreState>((set, get) => ({
     set({ operatingCommandId: params.commandId, error: null });
     try {
       await commandsService.setCommandEnabled(params);
+      invalidateCustomCommandCatalog();
       if (currentListKey(get) !== key) {
         set({ operatingCommandId: null });
         return;

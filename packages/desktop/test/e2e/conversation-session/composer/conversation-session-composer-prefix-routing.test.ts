@@ -141,9 +141,12 @@ describe("会话区 Composer 前缀提示路由 E2E", () => {
       "/ command 候选面板没有打开或目标候选未被选中",
     );
     await browser.keys("Enter");
+    // S01 语义更新（输入框内展开自定义命令，docs/specs/composer-custom-command-inline-expansion.md）：
+    // 用户命令选中后不再写入 `/名字` 标签，而是把命令正文展开成可编辑文本：不带 Agent 侧的命令头，
+    // `$ARGUMENTS` 原样保留。内置命令与 Skill / Subagent 仍写入各自的 canonical mention（见下）。
     await waitForComposerMarkdown(
-      `/${seed.commandName}`,
-      "/ command 候选 Enter 后没有写入 slash command mention markdown",
+      "Prefix fixture $ARGUMENTS.",
+      "/ command 候选 Enter 后没有在输入框内展开命令正文",
     );
 
     await setComposerText(`/${seed.skillName}`);

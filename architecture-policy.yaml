@@ -2678,3 +2678,7 @@ exceptions:
     rule: unmanaged-new-file
     paths: [packages/ui/src/hooks/usePreviewFileWatch.ts]
     reason: 已准入的上游存量 usePptxFileWatch.ts 重命名为 usePreviewFileWatch.ts，并从只服务 PPTX 推广为预览面板各文件类型共用的目录监听（docs/ui/preview-pane.md「文件变更自动刷新」）：只订阅既有 fileWatcherService，以 ready / reloadGeneration 驱动 PreviewPane 已有的读取 effect 重读，不新增 owner、协议、状态或写入路径。git 的重命名相似度只有 52%，后续再改几行就会低于阈值而被判为新增文件，所以按路径登记；接管整个 ui 未受管模块不在本次范围内。
+  - id: composer-custom-command-catalog-store
+    rule: unmanaged-new-file
+    paths: [packages/ui/src/store/customCommandCatalogStore.ts]
+    reason: 输入框内展开自定义命令（docs/specs/composer-custom-command-inline-expansion.md）的客户端命令目录：commandsService.list 的派生缓存，按 workspace 身份分桶，只由设置页改动与数据同步推送失效、由 SessionPane 重新加载。命令事实仍唯一归命令文件与 commandsService，Agent 广播目录的所有者不变，不新增协议通道或写入路径；纯函数放在既有的 packages/ui/src/lib/slashCommands.ts，接管整个 ui 未受管模块不在本次范围内。

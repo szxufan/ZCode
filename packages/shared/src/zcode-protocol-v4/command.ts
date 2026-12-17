@@ -142,6 +142,9 @@ export const commandPayloadSchemas = {
   sendText: z
     .object({
       text: z.string(),
+      // 自定义命令在客户端展开后发给 Agent：text 是展开文本，displayText 是用户输入的原文
+      // （如 `/review src`）。Agent 以 displayText 作为用户消息，模型读 text。缺省时用户消息就是 text。
+      displayText: z.string().optional(),
       attachments: z.array(attachmentRefSchema).optional(),
       // Desktop Cmd/Ctrl+Enter 只覆盖本次 busy input，不改 session followupMode。
       // startNow 由 CLI 原子抢占当前 turn，不经过 queue admission。

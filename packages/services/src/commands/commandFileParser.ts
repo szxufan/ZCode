@@ -9,6 +9,10 @@ interface ParsedCommandFile {
   filePath: string;
   description?: string;
   argumentHint?: string;
+  /** frontmatter `skills`。 */
+  skills: string[];
+  /** frontmatter `disable-noninteractive`。 */
+  disableNonInteractive: boolean;
 }
 
 interface MarkdownCommandParts {
@@ -77,6 +81,29 @@ function readFrontmatterMultilineValue(
   return value || undefined;
 }
 
+/**
+ * 列表型 frontmatter 值：兼容 `a, b`、`[a, b]` 和每行一个 `- a` 三种写法。
+ * 与 CLI 运行时（adapters/commands 的 parseList）口径一致：只做逗号与短横线切分，不解析嵌套结构。
+ */
+function readFrontmatterListValue(lines: readonly string[], targetKey: string): string[] {
+  const scalar = readFrontmatterMultilineValue(lines, targetKey);
+  if (!scalar) {
+    return [];
+  }
+  return scalar
+    .replace(/^\[/, "")
+    .replace(/\]$/, "")
+    .split(",")
+    .flatMap((item) => item.split(/\s+-\s+|\s+-$/))
+    .map((item) => item.replace(/^-\s*/, "").trim())
+    .filter(Boolean);
+}
+
+function readFrontmatterBooleanValue(lines: readonly string[], targetKey: string): boolean {
+  const scalar = readFrontmatterMultilineValue(lines, targetKey)?.toLowerCase();
+  return scalar === "true" || scalar === "yes";
+}
+
 function preserveFrontmatterLines(
   existingContent: string | undefined,
   replacedKeys: ReadonlySet<string>,
@@ -114,6 +141,8 @@ function parseMarkdownCommandFile(content: string, filePath: string): ParsedComm
     filePath,
     description: readFrontmatterMultilineValue(frontmatterLines, "description"),
     argumentHint: readFrontmatterMultilineValue(frontmatterLines, "argument-hint"),
+    skills: readFrontmatterListValue(frontmatterLines, "skills"),
+    disableNonInteractive: readFrontmatterBooleanValue(frontmatterLines, "disable-noninteractive"),
   };
 }
 

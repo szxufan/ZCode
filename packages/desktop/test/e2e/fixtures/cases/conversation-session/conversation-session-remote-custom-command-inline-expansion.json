@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "caseName": "conversation-session-remote-custom-command-inline-expansion",
+  "spec": "./test/e2e/conversation-session/remote/execution/conversation-session-remote-custom-command-inline-expansion.test.ts",
+  "providerRequestPolicy": "none",
+  "noProviderRequests": true,
+  "providerRequestReason": "验证远程 workspace 下本机用户命令的 / 面板目录与输入框内展开，均为客户端行为；不发送消息，不发起模型生成。",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/conversation-session/conversation-session-remote-custom-command-inline-expansion.json"
+  ],
+  "fileFixtures": [],
+  "requests": []
+}

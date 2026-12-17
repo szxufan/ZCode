@@ -51,7 +51,8 @@ Command form scope
 | Commit sink | The selected Workspace Host's `commandsService` |
 | Persistence | User or Workspace command directory; no format migration |
 | Mode boundary | Local and remote Workspace tabs share scope semantics, but resolve different Host services |
-| Out of scope | Command discovery order, slash-command runtime behavior, plugin command management, cross-window Workspace selection |
+| Downstream consumer | `commandsService.list()` results also feed the composer's client command catalog, which expands user commands inline (see [the spec](./specs/composer-custom-command-inline-expansion.md)). The list therefore carries the command body plus `skills` and `disable-noninteractive`; every successful create, update, delete and toggle invalidates that catalog |
+| Out of scope | Command discovery order, plugin command management, cross-window Workspace selection. Slash-command expansion itself is specified in [the inline expansion spec](./specs/composer-custom-command-inline-expansion.md) |
 
 ## Accepted cases
 

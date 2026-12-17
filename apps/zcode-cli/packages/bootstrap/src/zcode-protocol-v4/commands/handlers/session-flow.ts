@@ -152,6 +152,7 @@ async function sendText(
       // execution 不进入准入，只在提升边界由暂存 bundle 应用。
       const queued = await startPromptTurn(host, record, {
         content: payload.text,
+        ...(payload.displayText ? { displayText: payload.displayText } : {}),
         ...(payload.browserAmbientContext
           ? { browserAmbientContext: payload.browserAmbientContext }
           : {}),
@@ -253,6 +254,7 @@ async function sendText(
     });
     started = await startPromptTurn(host, record, {
       content: payload.text,
+      ...(payload.displayText ? { displayText: payload.displayText } : {}),
       ...(payload.browserAmbientContext
         ? { browserAmbientContext: payload.browserAmbientContext }
         : {}),

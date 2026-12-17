@@ -11,6 +11,10 @@ export interface CommandInfo {
   filePath: string;
   description?: string;
   argumentHint?: string;
+  /** frontmatter `skills`：展开成提示词时在正文前加「先调用 Skill 工具」的提示行。 */
+  skills?: string[];
+  /** frontmatter `disable-noninteractive: true`：只给交互式命令行用，不进输入框的命令目录。 */
+  disableNonInteractive?: boolean;
 }
 
 export interface UserCommand extends CommandInfo {

@@ -17,7 +17,6 @@ import {
 } from "@zcode/shared";
 import { getWorkspaceSourceServerId } from "@/conversation-workspace-target/sourceIdentity.js";
 import {
-  refreshSlashCommandsAfterRemoteSync,
   refreshWorkspacePluginCapabilitiesAfterRemoteSync,
   reloadMcpStoreIfCurrentWorkspace,
 } from "@/lib/remotePluginSyncRefresh.js";
@@ -26,6 +25,7 @@ import {
   invalidateDeferredDraftSessionForRuntimeChange,
   invalidateDeferredDraftSessionForSkillChange,
 } from "@/lib/zcodeDraftSkillInvalidation.js";
+import { useCustomCommandCatalogStore } from "@/store/customCommandCatalogStore.js";
 import { refreshSubagentsStoreForRemoteWorkspaces } from "@/store/subagentsStore.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import type { DataSyncCategoryId } from "@/data-sync/contract.js";
@@ -161,15 +161,14 @@ async function refreshHooksAfterPush(context: DataSyncAfterPushContext): Promise
   }
 }
 
-/** 命令推送后刷新该设备上已打开项目的 slash commands（沿用插件同步后的命令刷新）。 */
+/**
+ * 命令推送后让该设备上已打开项目的 `/` 面板重新拉取客户端命令目录。
+ * 目录是 commandsService.list 的派生缓存，失效后由各项目的 SessionPane 重新加载；
+ * 不再由这里把设置页的命令列表合并进会话目录（docs/specs/composer-custom-command-inline-expansion.md）。
+ */
 async function refreshCommandsAfterPush(context: DataSyncAfterPushContext): Promise<void> {
-  for (const tab of tabsOnDevice(context)) {
-    await refreshSlashCommandsAfterRemoteSync({
-      commandsService: context.targetServices.commandsService,
-      reason: "data-sync-command-push",
-      workspacePath: tab.workspacePath,
-      workspaceIdentity: tab.workspaceIdentity?.trim() || null,
-    });
+  if (tabsOnDevice(context).length > 0) {
+    useCustomCommandCatalogStore.getState().invalidate();
   }
 }
 

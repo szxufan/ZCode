@@ -32,7 +32,7 @@ import {
   parseSlashCommand,
 } from "../src/command-center.js";
 import type { CommandCenterTarget } from "../src/command-center.js";
-import { expandCliCustomCommandPrompt } from "../src/custom-command-expand.js";
+import { expandCliCustomCommandPrompt } from "../src/command-center-custom.js";
 import { findDotenv, loadCliDotenv, prepareCliRuntimeEnv } from "../src/env.js";
 import { runPluginsCommand } from "../src/plugins-command.js";
 import { runPluginHostCommand } from "../src/plugin-host-command.js";

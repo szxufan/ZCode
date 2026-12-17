@@ -46,31 +46,35 @@ Composer
 
 发现入口只决定“从哪个面板找到候选”，不得改变发送后的稳定载体：
 
-| 候选          | 发现入口                    | 选中后沿用的 canonical 载体                  |
-| ------------- | --------------------------- | -------------------------------------------- |
-| Plugin        | `@`                         | `[@Plugin](plugin://stable-id)`              |
-| 文件 / 文件夹 | `@`                         | 既有 file/directory Markdown link            |
-| 对话          | `@` 或兼容 `#`              | 既有 `[#Title](#sess_id)` / `#sess_id`       |
-| Whiteboard    | `@`                         | 既有 whiteboard mention                      |
-| 命令          | `/`                         | `/command`                                   |
-| Skill         | `/` 或兼容 `$` / `¥` / `￥` | 既有 `$skill` 或带路径的 Skill Markdown link |
-| Subagent      | `/`                         | 既有 `@agent-name`                           |
+| 候选               | 发现入口                    | 选中后沿用的 canonical 载体                                                                       |
+| ------------------ | --------------------------- | ------------------------------------------------------------------------------------------------- |
+| Plugin             | `@`                         | `[@Plugin](plugin://stable-id)`                                                                   |
+| 文件 / 文件夹      | `@`                         | 既有 file/directory Markdown link                                                                 |
+| 对话               | `@` 或兼容 `#`              | 既有 `[#Title](#sess_id)` / `#sess_id`                                                            |
+| Whiteboard         | `@`                         | 既有 whiteboard mention                                                                           |
+| 内置命令、插件命令 | `/`                         | `/command`                                                                                        |
+| 用户命令           | `/`                         | 输入框内展开的命令正文（可编辑；见 [规格](../specs/composer-custom-command-inline-expansion.md)） |
+| Skill              | `/` 或兼容 `$` / `¥` / `￥` | 既有 `$skill` 或带路径的 Skill Markdown link                                                      |
+| Subagent           | `/`                         | 既有 `@agent-name`                                                                                |
 
 因此，把“对话”加入 `@` 不新增 session-reference 协议；把 Skill 和 Subagent 放在 `/` 下也不把它们序列化成 slash command。发送、编辑、queue、retry、fork、cold resume 继续消费原有 canonical text。
 
+唯一的例外是 `/` 面板里的用户命令：选中后不再写入 `/command` 标签，而是把命令正文（`skills` 提示行 + 正文，`!` 块按现有规则改写，不带 `Run custom command` / `Command source` 两行头）作为多行纯文本写进输入框，`$ARGUMENTS`、`$1` 原样保留，光标停在文末，由用户修改后再发送。正文常以 `$ARGUMENTS`、`@xxx`、`/xxx` 结尾，写入后光标紧跟其后：在这段文本被修改之前，`/`、`$`、`@` 面板都不把光标前的触发符当成新的查询，focus、点击等只改选区的更新不会重新打开面板。手打 `/名字 参数` 直接发送时也在客户端展开，`sendText` 用 `displayText` 保留原文作为会话里的用户消息。内置命令、插件命令与父目录命令维持原行为（标签 + Agent 展开）。规则与所有者见 [输入框内展开自定义命令](../specs/composer-custom-command-inline-expansion.md)。
+
 ## UI Surface Matrix
 
-| 用户场景                               | UI 入口                          | 候选来源                                                                      | 本地状态                                | 提交结果                                     | 模式边界                                                    | 必须隔离                                                             |
-| -------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------- | -------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------- |
-| 引用 Plugin / 文件 / 对话 / Whiteboard | `MentionPlugin` 的 `@` 面板      | plugin reference catalog、file provider、sessions-index、whiteboard provider  | Lexical active trigger + selected index | 插入对应原 canonical Markdown                | Desktop/Web/Mobile 共享；remote 使用目标 workspace services | 不改变 Plugin catalog 冻结、文件路径语义或 session catalog authority |
-| 选择命令 / Skill / Subagent            | `SlashCommandPlugin` 的 `/` 面板 | CLI command catalog、Skills、Subagents                                        | Lexical active trigger + selected index | 分别插入 `/command`、Skill mention、`@agent` | workspace identity 隔离保持不变                             | 不把 Skill/Subagent 误当成 command 执行                              |
-| 使用兼容入口                           | `#`、`$`、`¥`、`￥`              | sessions/skills provider；仅 `#` 聚合同 authority 的 workspace sessions-index | 原 trigger state                        | 原 canonical Markdown                        | `#` 不跨 Agent Host；其它触发器与现状相同                   | 不因 `#` 扩容改变 `@` 对话范围或破坏旧草稿                           |
-| 从输入框 `+` 菜单发现入口              | `ChatPromptActionMenu`           | 静态入口                                                                      | 无持久状态                              | 插入 `@`、`/` 或 `$` 触发字符                | 各端只做布局适配                                            | 不再重复暴露 `#`，但不得影响手动输入 `#`                             |
+| 用户场景                               | UI 入口                          | 候选来源                                                                      | 本地状态                                | 提交结果                                                                        | 模式边界                                                                           | 必须隔离                                                                             |
+| -------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 引用 Plugin / 文件 / 对话 / Whiteboard | `MentionPlugin` 的 `@` 面板      | plugin reference catalog、file provider、sessions-index、whiteboard provider  | Lexical active trigger + selected index | 插入对应原 canonical Markdown                                                   | Desktop/Web/Mobile 共享；remote 使用目标 workspace services                        | 不改变 Plugin catalog 冻结、文件路径语义或 session catalog authority                 |
+| 选择命令 / Skill / Subagent            | `SlashCommandPlugin` 的 `/` 面板 | CLI command catalog + 客户端命令目录、Skills、Subagents                       | Lexical active trigger + selected index | 内置/插件命令插入 `/command`，用户命令展开为可编辑正文；Skill mention、`@agent` | workspace identity 隔离保持不变；远程 workspace 的用户命令来自本机 Host 与远端主机 | 不把 Skill/Subagent 误当成 command 执行；展开文本末尾的 `/`、`$`、`@` 不重新触发面板 |
+| 使用兼容入口                           | `#`、`$`、`¥`、`￥`              | sessions/skills provider；仅 `#` 聚合同 authority 的 workspace sessions-index | 原 trigger state                        | 原 canonical Markdown                                                           | `#` 不跨 Agent Host；其它触发器与现状相同                                          | 不因 `#` 扩容改变 `@` 对话范围或破坏旧草稿                                           |
+| 从输入框 `+` 菜单发现入口              | `ChatPromptActionMenu`           | 静态入口                                                                      | 无持久状态                              | 插入 `@`、`/` 或 `$` 触发字符                                                   | 各端只做布局适配                                                                   | 不再重复暴露 `#`，但不得影响手动输入 `#`                                             |
 
 ## 共享与差异行为
 
 - `@` 与 `/` 继续复用 `MentionPanel` 的虚拟列表、键盘导航、禁选态和滚动 mask。
 - 两个主面板共享布局，不共享候选 authority：Plugin、文件、对话、命令、Skill、Subagent 仍由各自 provider/hook 负责。
+- `/` 面板的命令分组有两个来源，只在 `useSlashCommands` 读取时合并，不回写任一 store：Agent 广播的目录（内置命令、插件命令）和客户端命令目录（用户命令，`commandsService.list()` 的派生缓存），同名时客户端条目覆盖。客户端目录在面板打开时校验新鲜度，命令文件在应用外新建或修改后重新打开面板即可见。
 - 文件候选由 workspace 所属 Host 的 `listWorkspaceFiles` 统一建立索引，并遵循 [Workspace 文件搜索默认过滤器](../superpowers/specs/2026-08-07-workspace-file-search-default-filter-design.md)；UI 不维护第二份黑名单。普通隐藏目录只隐藏目录候选并继续扫描后代，未来自定义规则通过替换 service 过滤器接入，本期不提供配置来源。左侧 Workspace File Tree 搜索态复用同一文件索引和匹配排序，但不继承 `@` 面板分组、空 query preview limit、键盘候选提交或 canonical Markdown mention 插入；文件树搜索结果继续按文件树语义打开预览或定位目录。
 - `@` 的跨分组搜索按固定分组顺序展示，不做全局相关度重排；分组内部沿用现有过滤和排序。
 - `/` 保持命令 → Skills → Subagent 的固定顺序；键盘默认选中仍可使用跨分组最佳匹配，不改变视觉分组顺序。

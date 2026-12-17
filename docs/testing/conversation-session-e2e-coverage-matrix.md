@@ -32,6 +32,33 @@ SAC 候选和夹具合同、E2E typecheck、格式与架构检查通过。所有
 
 SAC 候选和夹具合同、E2E typecheck、格式与架构检查通过。所有 SAC E2E 状态保持 pending；没有通过 artifact 前不得标记 covered。
 
+## 输入框内展开自定义命令 CMDX（2026-12-17）
+
+规格：[composer-custom-command-inline-expansion.md](../specs/composer-custom-command-inline-expansion.md)；用例语义见 [case catalog 的 CMDX 组](../conversation-session-case-catalog.md)。候选：
+`packages/desktop/test/e2e/conversation-session/composer/manual-review/pending/conversation-session-custom-command-inline-expansion.test.ts`（CMDX-01/02/04/05/06/07）与
+`packages/desktop/test/e2e/conversation-session/remote/execution/manual-review/pending/conversation-session-remote-custom-command-inline-expansion.test.ts`（CMDX-03）。
+
+- 运行证据（Windows 本机回放，`E2E_PROVIDER_REPLAY_FIXTURE_PATH` 指向 `common.json` 与本例 fixture；artifact `packages/desktop/.e2e-artifacts/desktop-e2e-20261217-151725-211`）：CMDX-01、CMDX-04、CMDX-05、CMDX-06 通过。
+- CMDX-02：首轮在该用例失败。失败点是「会话气泡显示原文」断言：气泡把 `/名字 参数` 渲染成命令标签（显示名首字母大写、不带斜杠），断言按原始字符串匹配；此前的模型请求断言（占位符已替换、无命令头、无 `/名字`）已通过。断言改为大小写不敏感匹配后定向复跑通过（artifact `desktop-e2e-20261217-152403-400`）。
+- CMDX-03：依赖 SSH/Docker 远程 harness，本机未运行，无运行证据。
+
+以上用例保持 manual-review/pending，人工复核后再转正。
+
+2026-12-18 复核：展开文本以触发符结尾时，候选面板会在选中后重新打开。只给展开写入加 `discrete` 更新挡不住——重开来自写入后 `editor.focus()` 触发的只改选区的更新，listener 会按光标前文本新建触发 token；`MentionPlugin` 的 listener 也不看更新 tag。补充修复为「展开写入后、光标所在文本节点被修改之前不识别触发符」，由 slash 与 mention 两个 listener 共用。新增 CMDX-07 覆盖 `/preview-target`、`$ARGUMENTS`、`@reviewer` 三种结尾。
+
+- 修复后回放：CMDX-01/02/04/05/06 通过（artifact `desktop-e2e-20261217-220816-826`；该轮 CMDX-07 因断言写法错误失败，与产品行为无关）。CMDX-07 修正断言后定向复跑通过（artifact `desktop-e2e-20261217-221403-824`）。
+
+受本次行为改动影响的既有用例：`composer/conversation-session-composer-prefix-routing`（S01 断言已改为「选中用户命令后输入框内展开正文」）、`tools/conversation-session-custom-command-shell-handoff`（手打的项目命令现在由客户端展开，转交说明不变）、`composer/conversation-session-v4-composer-toolbar`（只断言候选存在）、`remote/data-sync/conversation-session-remote-data-sync-command-push`（推送后改为使客户端命令目录失效）。
+
+- `composer-prefix-routing`：回放通过（artifact `desktop-e2e-20261217-152518-286`；2026-12-18 修复后复跑通过，`desktop-e2e-20261217-221017-954`）。
+- `custom-command-shell-handoff`：2 条回放通过（artifact `desktop-e2e-20261217-152630-522`、`desktop-e2e-20261217-152857-147`；2026-12-18 修复后复跑通过，`desktop-e2e-20261217-221130-107`）。第二轮检查了 provider 抓录：CCH01/CCH02 的模型请求最后一条 user 消息都没有 `Run custom command` / `Command source`，转交说明仍在，说明手打的项目命令已由客户端展开。
+- `v4-composer-toolbar`：按 `slash command` 过滤的 2 条（S02/S03）回放通过（artifact `desktop-e2e-20261217-152747-810`；2026-12-18 修复后复跑通过，`desktop-e2e-20261217-221235-147`）；该 spec 其余用例未回跑。
+- `remote-data-sync-command-push`：依赖远程 harness，未回跑。
+
+首轮复跑以 `ZCODE_E2E_SKIP_BUILD=1`、`ZCODE_E2E_SKIP_AGENT_BUILD=1` 复用首轮构建的产物；2026-12-18 的复跑使用按修复后源码重建的产物（桌面与 Agent 全量重建一次，其后的补修只涉及 renderer，重建 renderer 后复用）。
+
+CMDX 候选和夹具合同（`e2e:fixture:check`）、`typecheck:e2e` 通过。没有通过 artifact 的用例保持 pending，不得标记 covered。
+
 ## 2026-11-12 对话与会话候选转正
 
 本轮固定基线为 `b50bd18a752fd5689bdb51547d747de0dcfb8931`。两台 macOS arm64 主机使用相同源码与锁文件；

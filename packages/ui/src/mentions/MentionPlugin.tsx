@@ -54,6 +54,7 @@ import { useWhiteboardMentionProvider } from "./providers/whiteboardMentionProvi
 import type { MentionItem } from "./mentionTypes.js";
 import {
   getActivePromptInputTokenReplacementRange,
+  isPromptInputTriggerSuppressed,
   reconcileActivePromptInputTokenSnapshot,
   type ActivePromptInputTokenSnapshot,
 } from "./activePromptInputToken.js";
@@ -459,6 +460,14 @@ export function MentionPlugin({
             nextActiveToken.trigger !== "$" &&
             nextActiveToken.trigger !== "#")
         ) {
+          activeTokenRef.current = null;
+          dismissedSignatureRef.current = null;
+          setActiveTrigger(null);
+          return;
+        }
+        // 输入框内展开自定义命令后，光标紧跟正文末尾的 `$ARGUMENTS`、`@xxx`：
+        // 用户修改这段文本之前不当成新的 skill / 引用查询（由 SlashCommandPlugin 写入时登记）。
+        if (isPromptInputTriggerSuppressed(editor, selectionState.text)) {
           activeTokenRef.current = null;
           dismissedSignatureRef.current = null;
           setActiveTrigger(null);

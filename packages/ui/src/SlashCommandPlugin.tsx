@@ -63,10 +63,17 @@ import { useSlashCommandMentionPanelSections } from "./slashCommandPanelSections
 import { getCurrentTextNodeSelection } from "./mentions/mentionHelpers.js";
 import {
   getActivePromptInputTokenReplacementRange,
+  isPromptInputTriggerSuppressed,
   reconcileActivePromptInputTokenSnapshot,
+  suppressPromptInputTriggersUntilEdit,
   type ActivePromptInputTokenSnapshot,
 } from "./mentions/activePromptInputToken.js";
 import { shouldSlashPanelProcessUpdate } from "./lib/slashPanelUpdateFilter.js";
+import { PROGRAMMATIC_UPDATE_TAG } from "./lib/editorUpdateTags.js";
+import {
+  refreshCustomCommandCatalogIfStale,
+  resolveInlineCustomCommandText,
+} from "./store/customCommandCatalogStore.js";
 
 // Bug 原因：常驻 Lexical listener 与 applySuggestion 共享组件作用域，连带保留旧 appCommands。
 // 触发器监听只接收编辑器与本地 trigger 状态，不持有会话命令回调。
@@ -114,6 +121,13 @@ function useSlashTriggerListener(
           ? nextActiveToken
           : extractActivePromptInputTrigger(cursorText.textBeforeCursor);
         if (!nextActiveTrigger || nextActiveTrigger.trigger !== "/") {
+          activeTokenRef.current = null;
+          dismissedSignatureRef.current = null;
+          setActiveTrigger(null);
+          return;
+        }
+        // 输入框内展开自定义命令后，光标紧跟正文末尾的触发符：用户修改这段文本之前不当成新的查询。
+        if (selectionState && isPromptInputTriggerSuppressed(editor, selectionState.text)) {
           activeTokenRef.current = null;
           dismissedSignatureRef.current = null;
           setActiveTrigger(null);
@@ -233,6 +247,15 @@ export function SlashCommandPlugin({
     [activeTrigger],
   );
   const isOpen = !disabled && activeTrigger !== null;
+  const isSlashPanelOpen = !disabled && activeTrigger?.trigger === "/";
+
+  // 命令文件常在应用外新建或修改，而客户端目录只在进入 workspace 时加载过一次。
+  // 面板打开时校验新鲜度，保证选中时展开进输入框的是当前正文。
+  useEffect(() => {
+    if (isSlashPanelOpen) {
+      void refreshCustomCommandCatalogIfStale(workspacePath, workspaceIdentity);
+    }
+  }, [isSlashPanelOpen, workspaceIdentity, workspacePath]);
 
   useEffect(() => {
     activeSignatureRef.current = activeSignature;
@@ -277,6 +300,19 @@ export function SlashCommandPlugin({
   const applySuggestion = useCallback(
     (suggestion: PromptInputSuggestionItem) => {
       const isAppCommand = isAppSlashCommandSuggestion(suggestion);
+      // 客户端目录里的用户命令直接在输入框展开成可编辑文本；其余（内置命令、插件命令、技能、
+      // 子智能体）仍插入标签。目录里查不到时也退回标签，由 Agent 展开。
+      const inlineCommandText =
+        !isAppCommand && suggestion.id.startsWith("slash:")
+          ? resolveInlineCustomCommandText(workspacePath, workspaceIdentity, suggestion.value)
+          : null;
+      // 展开是程序化写入：打 PROGRAMMATIC_UPDATE_TAG，输入卡顿统计与 mention 同步不把它当成用户输入；
+      // discrete 让这次写入的 update listener 在下面重置 activeTokenRef / activeTrigger 之前同步跑完。
+      // 面板不会因此重新打开：真正的防护在下面的 suppressPromptInputTriggersUntilEdit。
+      const updateOptions =
+        inlineCommandText !== null
+          ? ({ discrete: true, tag: PROGRAMMATIC_UPDATE_TAG } as const)
+          : undefined;
       editor.update(() => {
         const selectionState = getCurrentTextNodeSelection();
         if (!selectionState) {
@@ -317,11 +353,23 @@ export function SlashCommandPlugin({
           return;
         }
 
+        if (inlineCommandText !== null) {
+          // 替换 `/xxx` 触发词。insertRawText 按换行拆成换行节点，留在当前段落内，
+          // 序列化时每个换行节点输出一个 `\n`；光标停在插入文本末尾。
+          selectionState.selection.insertRawText(inlineCommandText);
+          // 修复原因：正文常以 `$ARGUMENTS`、`@xxx`、`/xxx` 结尾，光标紧跟其后。之后 focus、点击等
+          // 只改选区的更新没有活动 token，slash 与 mention 的 listener 会按光标前文本新建 token，
+          // 把面板重新打开。在用户修改这段文本之前不把它识别为触发查询。
+          const caret = getCurrentTextNodeSelection();
+          if (caret) suppressPromptInputTriggersUntilEdit(editor, caret.text);
+          return;
+        }
+
         const mentionNode = $createPromptMentionNode(buildSlashApplyMentionPayload(suggestion));
         const trailingWhitespace = $createTextNode(" ");
         selectionState.selection.insertNodes([mentionNode, trailingWhitespace]);
         trailingWhitespace.selectEnd();
-      });
+      }, updateOptions);
 
       dismissedSignatureRef.current = null;
       activeTokenRef.current = null;
@@ -339,7 +387,7 @@ export function SlashCommandPlugin({
         editor.focus();
       });
     },
-    [appCommands, editor],
+    [appCommands, editor, workspaceIdentity, workspacePath],
   );
 
   const selectSuggestion = useCallback(

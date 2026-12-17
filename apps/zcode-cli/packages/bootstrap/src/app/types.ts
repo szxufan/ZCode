@@ -312,6 +312,11 @@ export interface SteerTurnOptions {
 export type SendInputOptions = SubmitPromptOptions & {
   inputId?: string;
   delivery?: InputDelivery;
+  /**
+   * 用户消息的展示与持久化原文。发送端已在客户端展开自定义命令时传入；与实际发给模型的文本不同
+   * 才生效，与 input-facade 自己展开命令时的 displayInput 是同一条 Core 通道。
+   */
+  displayText?: string;
   /** sendText 的产品 guide/queue 意图；是否 busy 仍由 Core admission 判断。 */
   queueDelivery?: "guide" | "queue";
   /** Highspeed 等必须延后到独立 turn 的输入，即使 admission 时已转为空闲也保持排队。 */
