@@ -3,7 +3,7 @@
 // 一次定时发送 = 一条一次性 automation（recurring=false + relativeDelayMinutes），
 // 复用已有 scheduler→CronRun→targetTaskId 链路注入原会话，不新增第二套调度状态。
 // 预设偏好归 scheduledSendPresetStore（localStorage）；本组件只做选择、换算与提交。
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { AUTOMATION_CREATE_LIMIT, isAutomationCreateLimitError } from "@zcode/shared";
 import {
   CheckIcon,
@@ -96,6 +96,7 @@ export function ComposerScheduledSend({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const handoffToPickerRef = useRef(false);
   const [managing, setManaging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
@@ -131,14 +132,12 @@ export function ComposerScheduledSend({
     (targetMs: number): string => {
       const day = describeRelativeDay(targetMs);
       const time = formatters.timeFmt.format(new Date(targetMs));
-      if (day === "today") return intl.formatMessage({ id: "chat.composer.schedule.today" }, { time });
+      if (day === "today")
+        return intl.formatMessage({ id: "chat.composer.schedule.today" }, { time });
       if (day === "tomorrow")
         return intl.formatMessage({ id: "chat.composer.schedule.tomorrow" }, { time });
       if (day === "dayAfterTomorrow")
-        return intl.formatMessage(
-          { id: "chat.composer.schedule.dayAfterTomorrow" },
-          { time },
-        );
+        return intl.formatMessage({ id: "chat.composer.schedule.dayAfterTomorrow" }, { time });
       return formatters.dateTimeFmt.format(new Date(targetMs));
     },
     [formatters, intl],
@@ -278,7 +277,13 @@ export function ComposerScheduledSend({
     >
       <PopoverAnchor asChild>
         <span className="inline-flex">
-          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenu
+            open={menuOpen}
+            onOpenChange={(next) => {
+              if (next) handoffToPickerRef.current = false;
+              setMenuOpen(next);
+            }}
+          >
             <DropdownMenuTrigger asChild>
               {hasNonTextContext || !enabled ? (
                 <ControlHintTooltip
@@ -306,11 +311,24 @@ export function ComposerScheduledSend({
                 triggerButton
               )}
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" side="top" className="w-44">
+            <DropdownMenuContent
+              align="end"
+              side="top"
+              className="w-44"
+              onCloseAutoFocus={(event) => {
+                // Bug 根因：菜单退场与 Popover 同时打开会让两个 FocusScope 抢焦点，默认焦点
+                // 返还还会被 Popover 判定为 outside-focus。等菜单关闭后再打开 Popover，由其
+                // 挂载焦点逻辑接管；普通取消菜单仍保留默认焦点返还，不使用延时等待退场。
+                if (!handoffToPickerRef.current) return;
+                handoffToPickerRef.current = false;
+                event.preventDefault();
+                setPickerOpen(true);
+              }}
+            >
               <DropdownMenuItem
                 data-testid={TID_V4_COMPOSER_SCHEDULE_MENU_ITEM}
                 onSelect={() => {
-                  setPickerOpen(true);
+                  handoffToPickerRef.current = true;
                   setErrorKind(null);
                 }}
               >
@@ -466,7 +484,10 @@ export function ComposerScheduledSend({
                   className="h-8 rounded-md border border-input-border bg-input px-2 text-ui-sm text-foreground"
                 >
                   <option value="offset">
-                    {intl.formatMessage({ id: "chat.composer.schedule.presetKindOffset" }, { count: "N" })}
+                    {intl.formatMessage(
+                      { id: "chat.composer.schedule.presetKindOffset" },
+                      { count: "N" },
+                    )}
                   </option>
                   <option value="dailyTime">
                     {intl.formatMessage(

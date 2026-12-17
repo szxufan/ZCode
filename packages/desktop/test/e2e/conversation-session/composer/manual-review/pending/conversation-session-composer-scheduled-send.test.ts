@@ -43,18 +43,59 @@ describe("Composer 定时发送 E2E", () => {
     await clickTestIdByWebDriver(TID_V4_COMPOSER_SCHEDULE_TRIGGER, {
       timeoutMsg: "composer 发送键右侧没有定时发送下拉触发键",
     });
-    await clickTestIdByDom(TID_V4_COMPOSER_SCHEDULE_MENU_ITEM, {
+    await clickTestIdByWebDriver(TID_V4_COMPOSER_SCHEDULE_MENU_ITEM, {
       timeoutMsg: "定时发送下拉没有出现「设为定时」菜单项",
     });
-    await waitForTestIdByDom(TID_V4_COMPOSER_SCHEDULE_PRESET, {
-      timeoutMsg: "定时发送浮层没有渲染预设时间点",
-    });
+    // 必须等菜单完全卸载且焦点留在浮层内；只等待预设曾出现会把菜单关闭时的
+    // 焦点返还导致的“浮层一闪而过”误判为通过。
+    await browser
+      .waitUntil(
+        async () =>
+          browser.execute(
+            async (presetTestId, menuItemTestId) => {
+              // Radix 的菜单卸载焦点恢复通过 setTimeout(0) 执行。先让出同一个宏任务队列，
+              // 再读取 DOM，避免在恢复任务前把浮层的瞬时打开误判为焦点交接完成。
+              await new Promise<void>((resolve) => setTimeout(resolve, 0));
+              const preset = document.querySelector<HTMLElement>(`[data-testid="${presetTestId}"]`);
+              if (!preset) return false;
+              if (document.querySelector(`[data-testid="${menuItemTestId}"]`)) return false;
+              const popover = preset.closest<HTMLElement>('[role="dialog"]');
+              return popover !== null && popover.contains(document.activeElement);
+            },
+            TID_V4_COMPOSER_SCHEDULE_PRESET,
+            TID_V4_COMPOSER_SCHEDULE_MENU_ITEM,
+          ),
+        {
+          timeout: 10000,
+          timeoutMsg: "菜单关闭后定时发送浮层未保持打开，或焦点没有留在浮层内",
+        },
+      )
+      .catch(async (error) => {
+        const state = await browser.execute(
+          (presetTestId, menuItemTestId) => {
+            const preset = document.querySelector<HTMLElement>(`[data-testid="${presetTestId}"]`);
+            const popover = preset?.closest<HTMLElement>('[role="dialog"]') ?? null;
+            const active = document.activeElement as HTMLElement | null;
+            return {
+              presetExists: preset !== null,
+              menuItemExists: document.querySelector(`[data-testid="${menuItemTestId}"]`) !== null,
+              activeTestId: active?.dataset.testid ?? null,
+              activeRole: active?.getAttribute("role") ?? null,
+              activeTag: active?.tagName ?? null,
+              popoverContainsActive: popover?.contains(active) ?? false,
+            };
+          },
+          TID_V4_COMPOSER_SCHEDULE_PRESET,
+          TID_V4_COMPOSER_SCHEDULE_MENU_ITEM,
+        );
+        throw new Error(`定时浮层焦点交接状态：${JSON.stringify(state)}`, { cause: error });
+      });
 
     // 3) 选第一个预设（默认「10 分钟后」）并确认。
-    await clickTestIdByDom(TID_V4_COMPOSER_SCHEDULE_PRESET, {
+    await clickTestIdByWebDriver(TID_V4_COMPOSER_SCHEDULE_PRESET, {
       timeoutMsg: "定时发送浮层预设时间点不可点击",
     });
-    await clickTestIdByDom(TID_V4_COMPOSER_SCHEDULE_CONFIRM, {
+    await clickTestIdByWebDriver(TID_V4_COMPOSER_SCHEDULE_CONFIRM, {
       timeoutMsg: "定时发送浮层没有可提交的确认按钮",
     });
 
@@ -70,10 +111,11 @@ describe("Composer 定时发送 E2E", () => {
       timeoutMsg: "定时任务列表没有出现 composer 创建的任务",
     });
     // 列表可能已有其他任务；断言“至少一张卡片包含本次标题”。
-    const cardTexts = await browser.execute((tid) =>
-      Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${tid}"]`)).map(
-        (item) => item.textContent?.trim() ?? "",
-      ),
+    const cardTexts = await browser.execute(
+      (tid) =>
+        Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${tid}"]`)).map(
+          (item) => item.textContent?.trim() ?? "",
+        ),
       TID_AUTOMATION_CARD,
     );
     expect(cardTexts.some((text) => text.includes(EXPECTED_TITLE))).toBe(true);
