@@ -1,9 +1,10 @@
 import { useCallback, useMemo } from "react";
 import { completeNewModelSelection } from "@zcode/provider";
-import { ZCODE_AGENT_PROVIDER } from "@zcode/shared";
+import { ZCODE_AGENT_PROVIDER, type ZCodeConfigOption } from "@zcode/shared";
 import { useModelSelectionView } from "@/hooks/useModelSelectionView.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { buildRegistryModelSelectGroups } from "@/lib/modelSelectionGroups.js";
+import { resolveModelThoughtOption } from "@/lib/modelThoughtOption.js";
 import { encodeCustomModelValue } from "@/lib/zcodeCustomModelValue.js";
 import { parseModelPickerValue } from "@/lib/zcodeSessionProjection.js";
 import type { ModelSelectGroup, ModelSelectGroupItem } from "@/ModelConfigSelect.js";
@@ -100,11 +101,19 @@ export function usePlanExecutionModelChoices(input: PlanExecutionModelChoicesInp
     [providerName, sessionLabel],
   );
 
-  /** 菜单选中一项 → 新的执行模型选择。换模型即取它在注册表里的默认思考档，与 composer 一致。 */
+  /** 菜单选中一项 → 新的执行模型选择。换模型即取它在注册表里的默认思考档；同一模型保留已调档位。 */
   const pick = useCallback(
-    (value: string): PlanExecutionModelChoice => {
+    (value: string, current: PlanExecutionModelChoice): PlanExecutionModelChoice => {
       if (value === PLAN_SESSION_MODEL_VALUE) return { kind: "session" };
       const picked = parseModelPickerValue(value);
+      // 重选当前模型（例如打开菜单后原样点中已选项）不是换模型，不能把用户调过的思考档重置回默认档。
+      if (
+        current.kind === "model" &&
+        current.providerId === picked.providerId &&
+        current.modelId === picked.modelId
+      ) {
+        return current;
+      }
       // 完整的执行选择必须带思考档；清单还没读好时无法补齐，按保持会话模型处理。
       const reasoningLevel =
         view === null
@@ -122,6 +131,20 @@ export function usePlanExecutionModelChoices(input: PlanExecutionModelChoicesInp
     [view],
   );
 
+  /** 所选执行模型的思考档；「会话模型」不换模，没有档位可选。 */
+  const thoughtOptionOf = useCallback(
+    (choice: PlanExecutionModelChoice): ZCodeConfigOption | null =>
+      choice.kind === "model" && view !== null
+        ? resolveModelThoughtOption({
+            modelSelectionView: view,
+            providerId: choice.providerId,
+            modelId: choice.modelId,
+            currentValue: choice.reasoningLevel,
+          })
+        : null,
+    [view],
+  );
+
   return {
     /** 清单还没读好（读好之前触发器禁用）。 */
     loading: view === null,
@@ -131,5 +154,6 @@ export function usePlanExecutionModelChoices(input: PlanExecutionModelChoicesInp
     sessionItem,
     describe,
     pick,
+    thoughtOptionOf,
   };
 }

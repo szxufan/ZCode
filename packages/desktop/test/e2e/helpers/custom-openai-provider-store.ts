@@ -98,12 +98,14 @@ export async function seedCustomAnthropicMessagesProvider({
   modelId,
   providerId,
   providerName,
+  reasoningLevel,
   supportsMidConversationSystem = false,
 }: {
   baseURL: string;
   modelId: string;
   providerId: string;
   providerName: string;
+  reasoningLevel?: SeedCustomOpenAIProviderOptions["reasoningLevel"];
   /** 让 CLI 按 MCS 投影提醒（role: system 消息）；默认与其他夹具一样不支持。 */
   supportsMidConversationSystem?: boolean;
 }): Promise<E2EModelProviderSnapshot> {
@@ -127,7 +129,7 @@ export async function seedCustomAnthropicMessagesProvider({
       models: current.models.setExact(
         providerId,
         modelId,
-        createE2EModelConfig(["text"], undefined, supportsMidConversationSystem),
+        createE2EModelConfig(["text"], reasoningLevel, supportsMidConversationSystem),
       ),
     }));
   } finally {

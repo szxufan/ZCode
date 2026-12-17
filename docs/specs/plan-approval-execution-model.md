@@ -27,12 +27,12 @@ sequenceDiagram
 
 ## 状态所有者
 
-| 状态 | 唯一所有者 | 说明 |
-| --- | --- | --- |
-| 弹窗里的执行模型选择 | 弹窗宿主的本地状态 | 不进全局 store，不落盘；交互结束即丢弃 |
-| 会话模型选择 | CLI 会话（`switchModelConfig` 命令路径） | 与 composer 手动切换是同一条写入路径；运行时不新增写入路径，只读会话选择来创建 Model |
-| 当前轮实际使用的模型 | 运行时循环的 `state.model` | 批次边界按会话选择重建；每一步仍只读 `state.model` |
-| 是否支持执行模型 | CLI 生成的审批请求 `payload.schema.executionModel` | 逐请求声明；界面不缓存，也不从 hello capabilities 推断 |
+| 状态                 | 唯一所有者                                         | 说明                                                                                 |
+| -------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 弹窗里的执行模型选择 | 弹窗宿主的本地状态                                 | 不进全局 store，不落盘；交互结束即丢弃                                               |
+| 会话模型选择         | CLI 会话（`switchModelConfig` 命令路径）           | 与 composer 手动切换是同一条写入路径；运行时不新增写入路径，只读会话选择来创建 Model |
+| 当前轮实际使用的模型 | 运行时循环的 `state.model`                         | 批次边界按会话选择重建；每一步仍只读 `state.model`                                   |
+| 是否支持执行模型     | CLI 生成的审批请求 `payload.schema.executionModel` | 逐请求声明；界面不缓存，也不从 hello capabilities 推断                               |
 
 ## 行为契约
 
@@ -41,6 +41,7 @@ sequenceDiagram
 - 仅当审批请求的 `schema.executionModel.supported === true` 且是 `ExitPlanMode` 审批时，渲染「执行模型」字段；否则弹窗与改动前一致。
 - 清单与 composer 模型菜单同源（目标工作区 Host 的 ModelSelectionView），首项是「会话模型」并带当前模型名，默认选中它。
 - 选了另一个模型时显示说明：批准后从下一步起用该模型执行。
+- 选了另一个模型时，字段右侧提供思考强度选择：复用工作流「配置」弹层的同一个独立思考控件，档位来自所选模型的 Option Spec（保留原始值与顺序，不按文案排序），默认值为换模型时补齐的最高公开档；调整后在批准时提交的 `content.executionModel.options.reasoningLevel` 即为所选档位。保持「会话模型」时不渲染该控件（该选择不换模型，也不调档）；模型未声明思考档位时不渲染，只有一个档位时只显示固定档位文字。
 - 批准流程：选中非会话模型时，先走既有会话模型切换（`switchModelConfig`，含注册表预检和既有切换提示），切换被接受后再提交批准，并在 `answer.content.executionModel` 带上完整选择。切换失败则弹窗保持打开、不提交批准，沿用既有切换失败提示。
 - 保持会话模型时，不发切换命令，批准不带 `executionModel`。
 - 带修改意见的提交（自定义反馈）不携带执行模型，选择保留在弹窗里。
@@ -73,7 +74,8 @@ sequenceDiagram
 6. 固定执行模型的轮次：不切模。
 7. 换模失败：保持原模型继续，本轮不失败。
 8. 旧 CLI 与旧界面两种组合：互不影响。
+9. 换模型后在字段内调档再批准：先发 `switchModelConfig`（带调整后的档位）再发 `resolveInteraction`，应答 `content.executionModel.options.reasoningLevel` 是调整后的档位；保持「会话模型」时不渲染档位控件。
 
 ## 验证
 
-执行 `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`；UI 单测覆盖弹窗提交内容、字段选择、`onRespond` 返回 false 时保持打开；CLI 定向测试覆盖 broker 映射、投影 schema、批次边界换模；E2E 手动评审候选覆盖验收 1–4。桌面本地 `desktop-continuous` 是正式验收面；手机 `web-remote-replayable` 沿用计划模式现有口径，不新增覆盖。
+执行 `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`；UI 单测覆盖弹窗提交内容、字段选择、档位控件的显示与调档回写、`onRespond` 返回 false 时保持打开；CLI 定向测试覆盖 broker 映射、投影 schema、批次边界换模；E2E 手动评审候选覆盖验收 1–4、9，其中验收 9 必须实际调档、重选同一模型确认档位保留，并按命令帧核对 `switchModelConfig` 先于 `resolveInteraction` 及两处档位一致。桌面本地 `desktop-continuous` 是正式验收面；手机 `web-remote-replayable` 沿用计划模式现有口径，不新增覆盖。

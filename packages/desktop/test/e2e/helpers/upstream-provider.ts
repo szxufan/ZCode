@@ -1155,7 +1155,7 @@ async function hasExactTestId(currentTestId: string) {
   }, currentTestId);
 }
 
-async function openModelProviderGroup(providerGroupTestId: string) {
+export async function openModelProviderGroup(providerGroupTestId: string) {
   await waitForTestIdByDom(providerGroupTestId, {
     timeout: 15000,
     timeoutMsg: "聊天工具栏没有出现 上游 provider 分组",

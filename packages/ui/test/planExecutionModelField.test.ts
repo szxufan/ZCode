@@ -1,17 +1,35 @@
 // @vitest-environment jsdom
 import { createElement, useState } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlanExecutionModelChoice } from "@/plan-approval/index.js";
 
 const mocks = vi.hoisted(() => ({
   useModelSelectionView: vi.fn(),
+  thoughtControlProps: [] as Array<{
+    option: { currentValue?: unknown; options?: Array<{ value: string }> };
+    onValueChange: (value: string) => void;
+  }>,
 }));
 
 // 清单来自目标工作区 Host：单测不搭服务上下文，直接给一份读好的视图。
 vi.mock("@/hooks/useModelSelectionView.js", () => ({
   useModelSelectionView: mocks.useModelSelectionView,
 }));
+
+// 思考档控件的交互由它自己的用例覆盖；这里只核对审批字段的接线（档位来源、调档回写）。
+vi.mock("@/chat-input-toolbar/ThoughtLevelCycleControl.js", async () => {
+  const React = await import("react");
+  return {
+    ThoughtLevelCycleControl: (props: {
+      option: { currentValue?: unknown; options?: Array<{ value: string }> };
+      onValueChange: (value: string) => void;
+    }) => {
+      mocks.thoughtControlProps.push(props);
+      return React.createElement("span", { "data-testid": "mock-thought-level" });
+    },
+  };
+});
 
 import { PlanExecutionModelField } from "@/plan-approval/index.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
@@ -104,6 +122,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   mocks.useModelSelectionView.mockReset();
+  mocks.thoughtControlProps.length = 0;
 });
 
 describe("isPlanExecutionModelSupported", () => {
@@ -163,5 +182,52 @@ describe("PlanExecutionModelField", () => {
     expect(screen.getByTestId("plan-approval-execution-model").textContent).toContain(
       "After approval, the plan runs with",
     );
+  });
+
+  it("保持「会话模型」时不渲染思考档控件", () => {
+    renderField({});
+
+    expect(screen.queryByTestId("mock-thought-level")).toBeNull();
+  });
+
+  it("选了另一个模型后显示思考档控件，当前值是换模型补齐的最高档", () => {
+    renderField({ value: MODEL_B_CHOICE });
+
+    expect(screen.getByTestId("mock-thought-level")).toBeTruthy();
+    const props = mocks.thoughtControlProps.at(-1);
+    expect(props?.option.currentValue).toBe("high");
+    // 档位保留注册表原始顺序，不改写、不排序。
+    expect(props?.option.options?.map((entry) => entry.value)).toEqual(["minimal", "high"]);
+  });
+
+  it("在字段内调档只改写这条执行选择的档位", () => {
+    const onChange = vi.fn();
+    renderField({ value: MODEL_B_CHOICE, onChange });
+
+    const props = mocks.thoughtControlProps.at(-1);
+    act(() => props?.onValueChange("minimal"));
+
+    expect(onChange).toHaveBeenCalledWith({ ...MODEL_B_CHOICE, reasoningLevel: "minimal" });
+  });
+
+  it("重新选中同一模型时保留已调整的思考档", async () => {
+    const adjusted: PlanExecutionModelChoice = { ...MODEL_B_CHOICE, reasoningLevel: "minimal" };
+    const onChange = vi.fn();
+    renderField({ value: adjusted, onChange });
+
+    fireEvent.keyDown(screen.getByTestId("plan-approval-execution-model-trigger"), {
+      key: "Enter",
+      code: "Enter",
+    });
+    const providerItem = await screen.findByRole(
+      "menuitem",
+      { name: /Provider A/ },
+      { timeout: 3000 },
+    );
+    fireEvent.click(providerItem);
+    const option = await screen.findByRole("menuitemradio", { name: /model-b/ }, { timeout: 3000 });
+    fireEvent.click(option);
+
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(adjusted));
   });
 });
