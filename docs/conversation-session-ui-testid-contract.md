@@ -135,6 +135,7 @@ V4 formal E2E 读取的是产品协议 materialization，不复用旧 M3/M4 debu
 - marker 文案可以随 i18n 改动，不参与定位；中文当前展示“正在压缩上下文”和“上下文已自动压缩”只作为人工复盘线索。
 - 网络层必须捕获一个逻辑 compact attempt：首次物理 provider 请求为 `stream:true`；stream 成功时只有 streaming 腿，eligible stream failure 时允许同一逻辑 attempt 追加 non-stream fallback 腿。每条 compact provider 请求都必须包含主 session 内容和 `CRITICAL: Respond with TEXT ONLY` compaction 指令。
 - `session/compact` 的 ACK 不能当作成功依据；成功依据是后续 `context_compaction` timeline event / snapshot 中的 `status="completed"`。
+- 面板「压缩」按钮入口：`TID_CHAT_CONTEXT_USAGE_COMPRESS_BUTTON`，必需属性 `disabled`。点击后必须出现同一闭环的 manual marker；输入框保持为空，不产生 `/compact` 用户行。规格见 [chat-context-usage-compact-action.md](specs/chat-context-usage-compact-action.md)。
 
 ### 队列
 

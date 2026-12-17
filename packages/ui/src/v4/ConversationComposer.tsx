@@ -2686,6 +2686,9 @@ function ConversationComposerImpl({
   // 避免每个 token 批次都重建 Tooltip/Select 子树。
   const composerUsage = snapshot?.usage ?? null;
   const composerPhase = snapshot?.control.phase ?? null;
+  // 「压缩」按钮只读 CLI 投影的 availability 门禁；state.updated 是键级整体替换，
+  // 门禁不变时该对象保持引用稳定，不会让下面的 useMemo 随流式 snapshot 失效。
+  const composerCompactAvailability = snapshot?.availability.compact ?? null;
   const handleSelectModelTrace = useCallback(
     (
       nextProvider: string,
@@ -2752,6 +2755,7 @@ function ConversationComposerImpl({
               onSwitchMode={onSwitchMode}
               onRecoverCustomModelSelection={onRecoverCustomModelSelection}
               onSendCompressionCommand={onSendCompressionCommand}
+              compactAvailability={composerCompactAvailability}
               modelGuide={modelGuide}
             />
           </span>
@@ -2856,6 +2860,7 @@ function ConversationComposerImpl({
       onSelectThought,
       onRecoverCustomModelSelection,
       onSendCompressionCommand,
+      composerCompactAvailability,
       onSwitchMode,
       modelGuide,
       pending,

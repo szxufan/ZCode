@@ -14,7 +14,12 @@ import {
   type ZCodeProvider,
   resolveContextBudgetMode,
 } from "@zcode/shared";
-import { TID_CHAT_CONTEXT_USAGE_TRIGGER } from "@zcode/shared/test-ids";
+import {
+  TID_CHAT_CONTEXT_USAGE_COMPRESS_BUTTON,
+  TID_CHAT_CONTEXT_USAGE_TRIGGER,
+} from "@zcode/shared/test-ids";
+import type { ActionAvailability } from "@zcode/shared/zcode-protocol-v4";
+import { ScrollTextIcon } from "lucide-react";
 import {
   Context,
   ContextContentBody,
@@ -22,6 +27,7 @@ import {
   ContextTrigger,
 } from "@/components/ai-elements/context.js";
 import { cn } from "@/components/lib/utils.js";
+import { Button } from "@/components/ui/button.js";
 import { Progress } from "@/components/ui/progress.js";
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 import { isSettingsTab } from "@/store/tabStore.js";
@@ -235,8 +241,52 @@ export function getRenderableTaskUsage<
   return taskUsage;
 }
 
-export function getContextCompressionCommand(_provider: ZCodeProvider): string {
+// 面板「压缩」按钮发送的命令文本；与输入框键入 /compact 走同一条 slash 解析与派发路径。
+function getContextCompressionCommand(_provider: ZCodeProvider): string {
   return "/compact";
+}
+
+interface ContextCompactActionState {
+  visible: boolean;
+  disabled: boolean;
+  /** 被拒绝时的 product-protocol guard id，用于选择禁用态提示；可点击或未渲染时为 null。 */
+  reasonCode: string | null;
+}
+
+/**
+ * 「压缩」按钮的可见/禁用只读 CLI 投影的 availability.compact
+ * （docs/specs/chat-context-usage-compact-action.md），UI 不从 phase、activeWorks 或本地 marker
+ * 另推一份状态：
+ * - 没有派发 handler、没有投影，或 draft 阶段没有可压缩上下文（idleCannotCompact）时不渲染；
+ * - 其余拒绝一律禁用（fail-closed），未知 reasonCode 也不放开；
+ * - composer 自身禁用（runtime 未就绪、recovery pending 等）同样禁用。
+ */
+export function resolveContextCompactActionState({
+  hasHandler,
+  availability,
+  disabled,
+}: {
+  hasHandler: boolean;
+  availability: ActionAvailability | null | undefined;
+  disabled: boolean;
+}): ContextCompactActionState {
+  if (!hasHandler || !availability) {
+    return { visible: false, disabled: true, reasonCode: null };
+  }
+  if (
+    !availability.allowed &&
+    availability.reasonCode === "idleCannotCompact"
+  ) {
+    return { visible: false, disabled: true, reasonCode: null };
+  }
+  if (!availability.allowed) {
+    return {
+      visible: true,
+      disabled: true,
+      reasonCode: availability.reasonCode,
+    };
+  }
+  return { visible: true, disabled, reasonCode: null };
 }
 
 // 自动/运营完成（startedAt 为空）当前生效的 used_at；手动完成不进入触发器交互。
@@ -263,9 +313,12 @@ export function ChatContextUsage({
   codingPlanUsageRemaining,
   startPlanBalance,
   taskUsage,
-  selectedProvider: _selectedProvider,
+  selectedProvider,
   intl,
   locale,
+  onSendCompressionCommand,
+  compressionDisabled = false,
+  compactAvailability = null,
 }: {
   codingPlanUsageRemaining?: ChatCodingPlanUsageRemainingConfig;
   startPlanBalance?: ChatStartPlanBalanceConfig;
@@ -278,8 +331,12 @@ export function ChatContextUsage({
   selectedProvider: ZCodeProvider;
   intl: ReturnType<typeof useZCodeIntl>["intl"];
   locale: string;
+  /** 与输入框 `/compact` 共用 slash 派发路径；未提供时不渲染「压缩」按钮。 */
   onSendCompressionCommand?: (command: string) => void;
+  /** composer 整体不可用（runtime 未就绪、recovery pending 等）时禁用「压缩」。 */
   compressionDisabled?: boolean;
+  /** CLI 投影的可用性门禁，是「压缩」按钮可见/禁用的唯一事实源。 */
+  compactAvailability?: ActionAvailability | null;
 }) {
   const isWorkspaceVisible = useOptionalTabStore((state) =>
     !state.tabs.some((tab) => tab.id === state.activeTabId && isSettingsTab(tab)),
@@ -326,6 +383,23 @@ export function ChatContextUsage({
       setContextOpen(false);
     }
   }, []);
+  const compactCommand = getContextCompressionCommand(selectedProvider);
+  const compactAction = resolveContextCompactActionState({
+    hasHandler: typeof onSendCompressionCommand === "function",
+    availability: compactAvailability,
+    disabled: compressionDisabled,
+  });
+  const handleCompactClick = useCallback(() => {
+    if (compactAction.disabled || !onSendCompressionCommand) {
+      return;
+    }
+    // 与 Coding Plan「更多」入口一致：HoverCard 内点击不会自动收起，先关面板再派发，
+    // 避免浮层遮挡时间线上的 compact marker。
+    runContextPanelActionWithClose({
+      action: () => onSendCompressionCommand(compactCommand),
+      close: () => setContextOpen(false),
+    });
+  }, [compactAction.disabled, onSendCompressionCommand, compactCommand]);
   const renderableTaskUsage = getRenderableTaskUsage(taskUsage);
   const codingPlanUsageRemainingWithClose = useMemo<
     ChatCodingPlanUsageRemainingConfig | undefined
@@ -1030,6 +1104,36 @@ export function ChatContextUsage({
                 segments={progressSegments}
                 value={usagePercent * PERCENT_MAX}
               />
+              {compactAction.visible ? (
+                <ControlHintTooltip
+                  title={
+                    compactAction.reasonCode === "compactOperationLock"
+                      ? intl.formatMessage({
+                          id: "chat.compact.duplicateBlocked",
+                        })
+                      : intl.formatMessage(
+                          { id: "chat.contextUsage.compressDescription" },
+                          { command: compactCommand },
+                        )
+                  }
+                >
+                  {/* span 承载 tooltip 锚点：Button 禁用时不响应指针事件，禁用原因仍需可 hover 查看。 */}
+                  <span className="inline-flex">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      className="h-6 gap-1 px-2 text-ui-sm text-foreground-subtle"
+                      data-testid={TID_CHAT_CONTEXT_USAGE_COMPRESS_BUTTON}
+                      disabled={compactAction.disabled}
+                      onClick={handleCompactClick}
+                    >
+                      <ScrollTextIcon />
+                      {intl.formatMessage({ id: "chat.contextUsage.compress" })}
+                    </Button>
+                  </span>
+                </ControlHintTooltip>
+              ) : null}
             </div>
           ) : null}
           {renderableTaskUsage &&

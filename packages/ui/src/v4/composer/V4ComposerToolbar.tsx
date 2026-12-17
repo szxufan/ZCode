@@ -32,6 +32,7 @@ import {
 } from "@zcode/shared";
 import { TID_V4_MODEL_CONFIG, TID_V4_COMPOSER_INPUT } from "@zcode/shared/test-ids";
 import type {
+  ActionAvailability,
   SessionConfigState,
   SessionPhase,
   SessionUsageState,
@@ -377,6 +378,8 @@ export interface V4ComposerToolbarProps {
     sourceModel: ModelSelectionSource | null,
   ) => Promise<void> | void;
   onSendCompressionCommand?: (command: string) => void;
+  /** CLI 投影的 compact 可用性门禁；上下文容量面板的「压缩」按钮只读它决定可见/禁用。 */
+  compactAvailability?: ActionAvailability | null;
   /** 模型按钮上的一次性引导气泡；设置页覆盖工作区时不显示。 */
   modelGuide?: ModelConfigSelectGuide | null;
 }
@@ -403,6 +406,7 @@ function V4ComposerModelControlsImpl({
   onSelectModel,
   onSelectThought,
   onSendCompressionCommand,
+  compactAvailability = null,
   onRecoverCustomModelSelection,
   modelGuide = null,
 }: V4ComposerToolbarProps) {
@@ -1211,6 +1215,7 @@ function V4ComposerModelControlsImpl({
         intl={intl}
         locale={locale}
         onSendCompressionCommand={onSendCompressionCommand}
+        compactAvailability={compactAvailability}
         compressionDisabled={disabled || recoveryPending}
       />
       {modelSelectionState.status === "error" && modelSelectionReload ? (

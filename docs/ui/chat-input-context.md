@@ -17,6 +17,7 @@
   - footer badge 与输入框 context 的 Coding Plan entitlement 使用同一套 provider/apiKey 指纹缓存，并对齐 paid plan 查询参数，避免同源额度拆成两份缓存
   - 使用 `ContextTrigger` 作为上下文入口
   - 使用 `ContextContentBody` 展示上下文窗口占用、breakdown、cache hit rate，以及 Coding Plan `Usage Remaining`
+  - 「上下文容量」进度条下方提供「压缩」按钮：点击先关闭面板，再经 `onSendCompressionCommand("/compact")` 走与输入框 `/compact` 相同的 v4 `compact` 命令；可见/禁用以 `snapshot.availability.compact` 为准（`idleCannotCompact` 隐藏，其余拒绝禁用，`compactOperationLock` 时提示已有压缩任务），composer 不可用或 recovery pending 时同样禁用。规格见 [上下文容量面板「压缩」按钮](../specs/chat-context-usage-compact-action.md)
   - cache hit rate 只有在主轮累计命中率大于等于 78% 时展示；低于 78% 的值不在紧凑 context 面板中显示
   - 输入框 context 内的 Coding Plan 用量独立渲染，不复用 sidebar 菜单面板 UI
 - `packages/ui/src/components/ai-elements/context.tsx`

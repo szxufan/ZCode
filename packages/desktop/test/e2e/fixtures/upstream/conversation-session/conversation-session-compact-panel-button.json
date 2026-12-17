@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "caseName": "conversation-session-compact-panel-button",
+  "spec": "./test/e2e/conversation-session/context/conversation-session-compact-panel-button.test.ts",
+  "fixtures": [
+    {
+      "id": "compact-panel-button-title",
+      "description": "E2E_COMPACT_PANEL_BUTTON_SEED 首发的 case-local 标题生成响应。",
+      "metadata": {
+        "kind": "common",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "首发会触发默认 title sidecar；固定 case-local 标题响应，避免 default replay 回退 legacy provider-basic，并用该首发 marker 隔离跨 case 匹配。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": [
+          "Generate a concise title",
+          "E2E_COMPACT_PANEL_BUTTON_SEED"
+        ]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "id": "compact-panel-button-title",
+          "inputTokens": 64,
+          "outputTokens": 8,
+          "text": "{\"title\":\"Compact Panel Button E2E\"}"
+        }
+      }
+    },
+    {
+      "id": "compact-panel-button-seed",
+      "description": "面板「压缩」按钮：首轮固定文本回复，形成待压缩的历史。",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "compact 需要一段已完成历史；首轮只需稳定产出可被压缩的 assistant 文本。"
+      },
+      "maxMatches": 1,
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "lastUserMessageIncludes": ["E2E_COMPACT_PANEL_BUTTON_SEED"],
+        "bodyExcludes": [
+          "Generate a concise title",
+          "CRITICAL: Respond with TEXT ONLY"
+        ]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "id": "compact-panel-button-seed",
+          "inputTokens": 80,
+          "outputTokens": 8,
+          "text": "COMPACT_PANEL_BUTTON_SEED_OK"
+        }
+      }
+    },
+    {
+      "id": "compact-panel-button-success",
+      "description": "面板「压缩」按钮：点击后手动 compact 的 streaming summary 成功响应。",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "核心断言是面板按钮发出 compact 命令并产出 manual success marker；summary 文案固定即可。"
+      },
+      "maxMatches": 1,
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": [
+          "E2E_COMPACT_PANEL_BUTTON_SEED",
+          "CRITICAL: Respond with TEXT ONLY",
+          "COMPACT_PANEL_BUTTON_SEED_OK",
+          "\"stream\":true"
+        ],
+        "bodyExcludes": ["Generate a concise title"]
+      },
+      "response": {
+        "statusCode": 200,
+        "statusMessage": "OK",
+        "delayMs": 300,
+        "text": {
+          "id": "compact-panel-button-success",
+          "inputTokens": 256,
+          "outputTokens": 64,
+          "text": "<analysis>Manual compact from the context usage panel summarized the existing session without tools.</analysis>\n\n<summary>Conversation so far: the user asked the assistant to reply with COMPACT_PANEL_BUTTON_SEED_OK for the initial verification turn, and the assistant did. No files or tools were required.</summary>"
+        }
+      }
+    }
+  ]
+}

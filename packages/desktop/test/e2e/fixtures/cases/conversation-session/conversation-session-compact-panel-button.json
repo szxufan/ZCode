@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "caseName": "conversation-session-compact-panel-button",
+  "spec": "./test/e2e/conversation-session/context/conversation-session-compact-panel-button.test.ts",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/conversation-session/conversation-session-compact-panel-button.json"
+  ],
+  "fileFixtures": [],
+  "requests": [
+    {
+      "id": "compact-panel-button-title",
+      "description": "E2E_COMPACT_PANEL_BUTTON_SEED 首发的 case-local 标题生成响应。",
+      "kind": "common",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "首发会触发默认 title sidecar；固定 case-local 标题响应，避免 default replay 回退 legacy provider-basic，并用该首发 marker 隔离跨 case 匹配。"
+    },
+    {
+      "id": "compact-panel-button-seed",
+      "description": "面板「压缩」按钮：首轮固定文本回复，形成待压缩的历史。",
+      "kind": "main",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "compact 需要一段已完成历史；首轮只需稳定产出可被压缩的 assistant 文本。"
+    },
+    {
+      "id": "compact-panel-button-success",
+      "description": "面板「压缩」按钮：点击后手动 compact 的 streaming summary 成功响应。",
+      "kind": "main",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "核心断言是面板按钮发出 compact 命令并产出 manual success marker；summary 文案固定即可。"
+    }
+  ]
+}

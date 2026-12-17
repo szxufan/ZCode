@@ -829,6 +829,8 @@ E10 / BG04 轮内通知回归：真实 background completion 在 active tool loo
 | F08 | `compacting(origin=manual)`             | compact success    | manualCompactComplete        | timeline 更新 success；session 进入 `completed(success)`；compacting 期间新增的 future queue 按自动消费继续执行；compact 前已有的 held queue 仍保持原状态                                                                                | accepted |
 | F09 | `compacting(origin=manual)`             | compact failed     | manualCompactNoRetry         | 手动 compact 不自动重试；timeline 更新 failed 并提供 retry 入口；session 保持 completed（回到 compact 前原状态，不 error 不 interrupted）；queue 原样保留不自动消费、autoDrain 不变；全部操作恢复（文本/`/goal`/fork/edit/再次 compact） | accepted |
 
+面板入口（2026-12-17）：上下文容量面板的「压缩」按钮与输入框 `/compact` 共用 `dispatchSlashCommand` 和上表 F01–F09 的全部裁决，不新增 case ID。按钮状态只读 `snapshot.availability.compact`；规格见 [chat-context-usage-compact-action.md](specs/chat-context-usage-compact-action.md)，pending E2E 为 `conversation-session/context/manual-review/pending/conversation-session-compact-panel-button.test.ts`（未经过人工验收与正式 promotion）。
+
 OpenAI Responses compact streaming 失败后，non-stream fallback 响应缺少 message `id` 与
 output_text `annotations` 属于 F08 的 provider/transport 兼容输入，不新增会话产品状态。F08 的
 transport 代表路径固定为：

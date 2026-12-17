@@ -595,6 +595,9 @@ export const TID_CHAT_MODE_SELECT_TRIGGER = "chat-mode-select-trigger";
 export const TID_CHAT_MODE_SELECT_ITEM = "chat-mode-select-item";
 /** 聊天工具栏 context 消耗按钮 */
 export const TID_CHAT_CONTEXT_USAGE_TRIGGER = "chat-context-usage-trigger";
+/** 上下文容量面板内的「压缩」按钮（发送 /compact，走 v4 compact 命令） */
+export const TID_CHAT_CONTEXT_USAGE_COMPRESS_BUTTON =
+  "chat-context-usage-compress-button";
 /** 思考块折叠触发按钮 */
 export const TID_CHAT_REASONING_TRIGGER = "chat-reasoning-trigger";
 /** 思考块折叠内容容器 */
