@@ -1,5 +1,17 @@
 # Changelog
 
+## [4.6.0](https://github.com/szxufan/ZCode/compare/v4.5.0...v4.6.0) (2026-12-17)
+
+### Features
+
+* **composer:** 输入框内展开自定义命令 ([0d46798](https://github.com/szxufan/ZCode/commit/0d4679835ae8bf4db4d3f5486c8eb7bc1dfb8888))
+  * 客户端命令目录从 commandsService.list 派生并合并到 / 面板，远程项目可用本机用户命令
+  * 面板选中写入可编辑展开正文；手打 /名字 参数 发送前展开并用 displayText 保留原文
+  * v4 sendText 新增 displayText，Agent 侧用作 displayInput 与输入历史原文
+  * 展开写入带 PROGRAMMATIC_UPDATE_TAG，并在文本修改前抑制触发词，避免重新打开候选面板
+
+* **ui:** 上下文容量面板新增手动压缩按钮 ([0201f5f](https://github.com/szxufan/ZCode/commit/0201f5f0af316fb7a0d4a452e5de21daf704affd))
+
 ## [4.5.0](https://github.com/szxufan/ZCode/compare/v4.4.0...v4.5.0) (2026-12-17)
 
 ### Features
