@@ -1,5 +1,16 @@
 # Changelog
 
+## [4.5.0](https://github.com/szxufan/ZCode/compare/v4.4.0...v4.5.0) (2026-12-17)
+
+### Features
+
+* **plan-approval:** 执行模型字段支持调整思考强度档位 ([f4a80d3](https://github.com/szxufan/ZCode/commit/f4a80d339d7fd3df736fe4528d5360e2893a05c6))
+
+
+### Bug Fixes
+
+* **scheduled-send:** 从菜单打开定时浮层时接管焦点 ([e5c294f](https://github.com/szxufan/ZCode/commit/e5c294f810d0577c5c6b7cb6916ae9029eb4cfdd))
+
 ## [4.4.0](https://github.com/szxufan/ZCode/compare/v4.3.1...v4.4.0) (2026-12-15)
 
 ### Features
