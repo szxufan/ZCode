@@ -17,7 +17,9 @@ describe("protocol slash command surface", () => {
     try {
       await mkdir(projectCommands, { recursive: true });
       await mkdir(userCommands, { recursive: true });
+      await mkdir(join(tempRoot, "plugin-commands"), { recursive: true });
       await writeCommand(projectCommands, "review", "Project review", "Project body.");
+      await writeCommand(projectCommands, "deploy", "Project deploy", "Deploy body.");
       await writeCommand(userCommands, "review", "User review", "User body.");
       await writeCommand(userCommands, "ship", "Ship changes", "Ship $ARGUMENTS.", [
         "argument-hint: [target]",
@@ -29,13 +31,21 @@ describe("protocol slash command surface", () => {
       ]);
       // 同名自定义命令不得顶替内置 `/workflow`（保留名）：目录里只剩内置那一行。
       await writeCommand(userCommands, "workflow", "Shadowing workflow", "Should be hidden.");
+      await writeCommand(join(tempRoot, "plugin-commands"), "loop", "Plugin loop", "Loop body.");
 
       // homeDirectory 只隔离自定义命令；插件存储也必须隔离，避免读取本机已安装插件。
       const commands = await listProtocolSlashCommands({
-        // 本例只验证用户/项目命令；官方插件命令由插件测试覆盖，不依赖本机已构建资源。
+        // 本例验证用户/项目/插件命令的 scope 映射；插件根直接注入，不依赖本机已构建资源。
         pluginDiscovery: {
           discoverPlugins: async () => ({
-            commandRoots: [],
+            commandRoots: [
+              {
+                path: join(tempRoot, "plugin-commands"),
+                priority: 1000,
+                scope: "user",
+                source: "plugin",
+              },
+            ],
             diagnostics: [],
             hooks: {},
             mcpServers: {},
@@ -49,16 +59,27 @@ describe("protocol slash command surface", () => {
         workingDirectory: workspace,
       });
 
-      expect(commands.map((command) => ({ name: command.name, source: command.source }))).toEqual([
-        { name: "goal", source: "builtin" },
+      expect(
+        commands.map((command) => ({
+          name: command.name,
+          source: command.source,
+          scope: command.scope,
+        })),
+      ).toEqual([
+        { name: "goal", source: "builtin", scope: "builtin" },
         // `/workflow` 是随 CLI 编译的内置 prompt 命令（builtin-workflow-command.ts）。App `/` 面板
         // 按本目录顺序展示，产品要求工作流紧随目标之后（docs/ui/chat-composer-action-menu.md
         // 「工作流入口」），顺序由 APP_PROTOCOL_VISIBLE_BUILTIN_SLASH_COMMAND_NAMES 决定。
-        { name: "workflow", source: "builtin" },
-        { name: "compact", source: "builtin" },
-        { name: "init", source: "builtin" },
-        { name: "review", source: "custom" },
-        { name: "ship", source: "custom" },
+        { name: "workflow", source: "builtin", scope: "builtin" },
+        { name: "compact", source: "builtin", scope: "builtin" },
+        { name: "init", source: "builtin", scope: "builtin" },
+        // 同名 review 由 user 根先到先得胜出（roots.ts 的 priority 顺序）。
+        // 自定义段按命令名字母序输出；项目级命令 → project，插件命令（source: "plugin"）
+        // 优先于 scope 归入 plugin 桶。
+        { name: "deploy", source: "custom", scope: "project" },
+        { name: "loop", source: "custom", scope: "plugin" },
+        { name: "review", source: "custom", scope: "user" },
+        { name: "ship", source: "custom", scope: "user" },
       ]);
       expect(commands.find((command) => command.name === "review")?.description).toBe(
         "User review",
@@ -68,7 +89,7 @@ describe("protocol slash command surface", () => {
         "/workflow [what the workflow should accomplish]",
       );
     } finally {
-      await rm(tempRoot, { force: true, recursive: true });
+      await rm(tempRoot, { force: true, recursive: true, maxRetries: 3, retryDelay: 100 });
     }
   });
 

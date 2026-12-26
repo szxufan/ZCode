@@ -1,7 +1,7 @@
 // 输入框内展开自定义命令（docs/specs/composer-custom-command-inline-expansion.md）：
 // 客户端命令目录的构建、与 Agent 广播目录的合并、手打命令的发送前展开。
 import { describe, expect, it } from "vitest";
-import type { UserCommand, ZCodeSlashCommand } from "@zcode/shared";
+import type { PluginCommand, UserCommand, ZCodeSlashCommand } from "@zcode/shared";
 import {
   buildClientCustomCommandCatalog,
   buildInlineCustomCommandText,
@@ -10,6 +10,7 @@ import {
   mergeSlashCommandCatalog,
   parseTypedSlashCommandInvocation,
 } from "@/lib/slashCommands.js";
+import { mergeSlashCommandsAfterCommandRefresh } from "@/settings/pluginSlashCommandRefresh.js";
 
 function userCommand(overrides: Partial<UserCommand> & { name: string }): UserCommand {
   return {
@@ -39,6 +40,21 @@ const projectCommand = (name: string, prompt = `${name} 项目正文`) =>
       projectPath: "/work/proj",
     },
   });
+
+const pluginCommand = (name: string): PluginCommand => ({
+  id: `zcodeAgent:plugin:global:/${name}`,
+  source: "plugin",
+  enabled: true,
+  scope: "global",
+  pluginName: "demo-plugin",
+  pluginMarketplace: "demo-marketplace",
+  pluginEnabled: true,
+  filePath: `/plugins/demo/commands/${name}.md`,
+  prompt: `${name} 插件正文`,
+  content: `${name} 插件正文`,
+  name,
+  description: "插件命令",
+});
 
 describe("buildClientCustomCommandCatalog", () => {
   it("本地 workspace：项目级与用户级合并", () => {
@@ -152,9 +168,71 @@ describe("mergeSlashCommandCatalog", () => {
         description: "客户端描述",
         inputHint: "/Review [path]",
         source: "custom",
+        scope: "user",
       },
       { name: "zcode-guide:help", description: "插件命令", source: "custom" },
-      { name: "deploy", description: "部署", inputHint: "/deploy", source: "custom" },
+      {
+        name: "deploy",
+        description: "部署",
+        inputHint: "/deploy",
+        source: "custom",
+        scope: "user",
+      },
+    ]);
+  });
+
+  it("合并结果透传客户端目录的 scope，供 / 面板按项目级/用户级分组", () => {
+    const catalog = buildClientCustomCommandCatalog({
+      localUserCommands: [userCommand({ name: "deploy", description: "部署" })],
+      workspaceCommands: [projectCommand("ship")],
+      workspaceIsRemote: false,
+    });
+    const merged = mergeSlashCommandCatalog(agentCommands, catalog);
+    expect(merged.map((command) => [command.name, command.scope])).toEqual(
+      expect.arrayContaining([
+        ["deploy", "user"],
+        ["ship", "project"],
+      ]),
+    );
+  });
+});
+
+describe("mergeSlashCommandsAfterCommandRefresh", () => {
+  it("刷新重建的自定义命令带来源 scope，内置命令原样保留", () => {
+    const current: ZCodeSlashCommand[] = [
+      { name: "goal", description: "目标", source: "builtin", scope: "builtin" },
+      { name: "stale", description: "旧自定义命令", source: "custom", scope: "user" },
+    ];
+    const refreshed = [
+      projectCommand("ship"),
+      userCommand({ name: "review", description: "用户命令" }),
+      pluginCommand("loop"),
+    ];
+
+    // 刷新路径若丢掉 scope，重建条目会掉回 fallback 组，与 catalog 路径的分组不一致。
+    expect(mergeSlashCommandsAfterCommandRefresh(current, refreshed)).toEqual([
+      { name: "goal", description: "目标", source: "builtin", scope: "builtin" },
+      {
+        name: "ship",
+        description: "",
+        inputHint: "/ship",
+        source: "custom",
+        scope: "project",
+      },
+      {
+        name: "review",
+        description: "用户命令",
+        inputHint: "/review",
+        source: "custom",
+        scope: "user",
+      },
+      {
+        name: "loop",
+        description: "插件命令",
+        inputHint: "/loop",
+        source: "custom",
+        scope: "plugin",
+      },
     ]);
   });
 });

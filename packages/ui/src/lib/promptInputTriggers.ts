@@ -22,7 +22,8 @@ export interface PromptInputSuggestionItem {
   keywords?: string[];
   data?: {
     path?: string;
-    scope?: "built-in" | "workspace" | "user" | "plugin";
+    /** 来源域随类别而异：命令为协议 scope（project/user/plugin/builtin），技能为 workspace/user/plugin，子智能体为 AgentScope。 */
+    scope?: "built-in" | "workspace" | "user" | "plugin" | "project" | "builtin";
     source?: "built-in" | "user" | "plugin";
     model?: string;
   };

@@ -43,6 +43,8 @@ export const workspaceSlashCommandSchema = z.object({
   description: z.string(),
   inputHint: z.string().optional(),
   source: z.enum(["builtin", "custom"]).optional(),
+  // 作用域（additive）：`/` 面板按「项目级 → 用户全局 → 插件 → 内置」分组展示；旧 payload 缺省。
+  scope: z.enum(["project", "user", "plugin", "builtin"]).optional(),
 });
 export type WorkspaceSlashCommand = z.infer<typeof workspaceSlashCommandSchema>;
 

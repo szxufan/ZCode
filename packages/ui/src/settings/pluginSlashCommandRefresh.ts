@@ -23,6 +23,9 @@ function commandToSlashCommand(command: ZCodeCommand): ZCodeSlashCommand | null 
     description: command.description ?? "",
     inputHint: command.argumentHint ? `/${name} ${command.argumentHint}` : `/${name}`,
     source: "custom",
+    // `/` 面板按 scope 分组（docs/specs/slash-panel-scope-grouping.md）；刷新路径重建的条目
+    // 若丢掉 scope 会掉回 fallback 组，与 catalog 路径的分组不一致。
+    scope: command.source === "plugin" ? "plugin" : command.scope === "project" ? "project" : "user",
   };
 }
 

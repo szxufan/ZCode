@@ -1427,6 +1427,7 @@ export const zcodeSlashCommandSchema = z
     description: z.string(),
     inputHint: z.string().optional(),
     source: z.enum(["builtin", "custom"]).optional(),
+    scope: z.enum(["project", "user", "plugin", "builtin"]).optional(),
   })
   .strict();
 export type ZCodeSessionApiRetryStatus = z.infer<typeof zcodeSessionApiRetryStatusSchema>;

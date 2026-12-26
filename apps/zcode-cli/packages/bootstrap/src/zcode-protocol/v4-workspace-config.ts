@@ -28,6 +28,7 @@ export function toV4WorkspaceConfigState(
       description: command.description,
       ...(command.inputHint !== undefined ? { inputHint: command.inputHint } : {}),
       ...(command.source !== undefined ? { source: command.source } : {}),
+      ...(command.scope !== undefined ? { scope: command.scope } : {}),
     })),
   };
 }

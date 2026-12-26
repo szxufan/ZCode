@@ -431,6 +431,11 @@ export interface ZCodeSlashCommand {
   inputHint?: string;
   /** 命令来源；旧协议可能为空，客户端应按 builtin 兼容处理。 */
   source?: "builtin" | "custom";
+  /**
+   * 命令作用域，用于 `/` 面板按「项目级 → 用户全局 → 插件 → 内置」分组展示。
+   * 旧 Agent 可能不下发；缺省时 UI 按 source 回退（builtin → builtin，custom → user）。
+   */
+  scope?: "project" | "user" | "plugin" | "builtin";
 }
 export interface ZCodeTaskModeInfo {
   id: string;

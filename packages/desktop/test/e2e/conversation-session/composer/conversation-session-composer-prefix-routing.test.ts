@@ -1,7 +1,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { TID_V4_COMPOSER_INPUT } from "@zcode/shared/test-ids";
-import { DEFAULT_WORKSPACE, pinE2ELocale } from "#e2e/helpers/desktop-app";
+import { DEFAULT_WORKSPACE, E2E_USER_HOME, pinE2ELocale } from "#e2e/helpers/desktop-app";
 import { prepareV4ConversationE2E } from "#e2e/helpers/v4-conversation";
 import { startDraftFromProject } from "#e2e/helpers/project-sidebar";
 import { restartIntoWorkspacePreservingProfile } from "#e2e/helpers/model-provider-restart-runtime";
@@ -62,6 +62,7 @@ describe("会话区 Composer 前缀提示路由 E2E", () => {
       fileName: `e2e-route-file-${runId}.ts`,
       skillName: `e2e-skill-${runId}`,
       subagentName: `e2e-agent-${runId}`,
+      userSkillName: `e2e-user-skill-${runId}`,
       whiteboardName: `e2e-route-board-${runId}`,
     };
 
@@ -119,14 +120,28 @@ describe("会话区 Composer 前缀提示路由 E2E", () => {
     );
 
     // 候选列表虚拟化后，空 query 的 subagent 可能尚未挂载到 DOM；
-    // 用三个磁盘夹具共有的前缀同时命中三组，仍精确验证分组顺序与排除项。
+    // 用磁盘夹具共有的前缀同时命中各组，仍精确验证分组顺序与排除项。
+    // S01 语义（docs/specs/slash-panel-scope-grouping.md）：`/` 面板类别内按
+    // 「项目级 → 用户全局 → 插件 → 内置」拆子分组，section id 带 scope 后缀；
+    // 种在 workspace 的三类候选落在 *:project，种在隔离 HOME 的用户技能落在 skills:user，
+    // 组顺序即验证项目技能先于用户技能展示。宽松模糊匹配可能让官方插件技能（如
+    // control-browser 的中文描述恰为 "e2e-" 子序列）穿插出 skills:plugin 组，这里用
+    // 子序列断言容忍无关组，只锁定期望组的相对顺序。
     await setComposerText("/e2e-");
-    const slashPanel = await waitForPanelSections(
+    const slashPanel = await waitForPanelSectionOrder(
       "/",
-      ["commands", "skills", "subagents"],
+      ["commands:project", "skills:project", "skills:user", "subagents:project"],
       "/ 候选面板没有打开",
     );
     assertPanelExcludesSections(slashPanel, ["files", "whiteboards"]);
+
+    // 验收场景 4：查询无命中时，各类别保留既有空态单分组，不渲染带 scope 后缀的空子分组。
+    await setComposerText("/zzzz-not-found-zzzz");
+    await waitForEmptySlashPanelSections(
+      "/",
+      ["commands", "skills", "subagents"],
+      "/ 面板无命中时没有显示三类空态单分组",
+    );
 
     await setComposerText(`/${seed.commandName}`);
     // 修复原因：subagent 的 keywords 含 .md 文件路径，/ 面板对 keyword 做逐字符子序列匹配；
@@ -136,7 +151,7 @@ describe("会话区 Composer 前缀提示路由 E2E", () => {
     // 预期分组且处于选中态，而不是断言面板只有一个分组；分组构成已由上面的 `/e2e-` 步骤覆盖。
     await waitForSelectedOption(
       "/",
-      "commands",
+      "commands:project",
       `/${seed.commandName}`,
       "/ command 候选面板没有打开或目标候选未被选中",
     );
@@ -152,7 +167,7 @@ describe("会话区 Composer 前缀提示路由 E2E", () => {
     await setComposerText(`/${seed.skillName}`);
     await waitForSelectedOption(
       "/",
-      "skills",
+      "skills:project",
       `$${seed.skillName}`,
       "/ skill 候选面板没有打开或目标候选未被选中",
     );
@@ -165,7 +180,7 @@ describe("会话区 Composer 前缀提示路由 E2E", () => {
     await setComposerText(`/${seed.subagentName}`);
     await waitForSelectedOption(
       "/",
-      "subagents",
+      "subagents:project",
       seed.subagentName,
       "/ subagent 候选面板没有打开或目标候选未被选中",
     );
@@ -199,6 +214,7 @@ async function seedPromptCatalogFiles(seed: {
   commandName: string;
   skillName: string;
   subagentName: string;
+  userSkillName: string;
 }) {
   const files: Array<[string, string]> = [
     [
@@ -212,6 +228,12 @@ async function seedPromptCatalogFiles(seed: {
     [
       join(DEFAULT_WORKSPACE, ".zcode", "agents", `${seed.subagentName}.md`),
       `---\nname: ${seed.subagentName}\ndescription: E2E prefix subagent\ntools: Read\n---\nUse only for prefix routing.\n`,
+    ],
+    // 用户级技能种在隔离 HOME 的 ~/.zcode/skills：`/e2e-` 同时命中项目与用户技能，
+    // 用于断言 skills:project 分组先于 skills:user 展示。
+    [
+      join(E2E_USER_HOME, ".zcode", "skills", seed.userSkillName, "SKILL.md"),
+      `---\nname: ${seed.userSkillName}\ndescription: E2E prefix user skill\n---\nUse only for prefix routing.\n`,
     ],
   ];
   for (const [file, body] of files) {
@@ -302,6 +324,74 @@ async function waitForPanelSections(
   return latest ?? getPanelSnapshot();
 }
 
+/**
+ * 期望分组按给定顺序作为子序列出现。`/` 面板拆 scope 子分组后，宽松模糊匹配可能让
+ * 无关分组（如官方插件技能命中 query）穿插；本断言只锁定期望分组的相对顺序。
+ */
+async function waitForPanelSectionOrder(
+  trigger: string,
+  expectedSectionIds: string[],
+  timeoutMsg: string,
+) {
+  let latest: PanelSnapshot | null = null;
+  await browser.waitUntil(
+    async () => {
+      latest = await getPanelSnapshot();
+      let cursor = 0;
+      for (const sectionId of optionSectionIds(latest)) {
+        if (sectionId === expectedSectionIds[cursor]) {
+          cursor += 1;
+        }
+      }
+      return (
+        latest.trigger === trigger &&
+        latest.options.length > 0 &&
+        cursor === expectedSectionIds.length
+      );
+    },
+    {
+      timeout: 15000,
+      timeoutMsg,
+    },
+  );
+  return latest ?? getPanelSnapshot();
+}
+
+/**
+ * 验收场景 4：查询无命中时每个类别保留既有空态单分组（section id 为 commands/skills/subagents），
+ * 不出现带 scope 后缀的空子分组。
+ */
+async function waitForEmptySlashPanelSections(
+  trigger: string,
+  expectedSectionIds: string[],
+  timeoutMsg: string,
+) {
+  let latest: PanelSnapshot | null = null;
+  await browser.waitUntil(
+    async () => {
+      latest = await getPanelSnapshot();
+      if (latest.trigger !== trigger || latest.options.length > 0) {
+        return false;
+      }
+      const emptySectionIds = latest.statuses
+        .filter((status) => status.status === "empty")
+        .map((status) => status.sectionId)
+        .filter((value): value is string => Boolean(value));
+      return (
+        arraysEqual(emptySectionIds, expectedSectionIds) &&
+        latest.statuses.every(
+          (status) => status.sectionId === null || !status.sectionId.includes(":"),
+        )
+      );
+    },
+    {
+      timeout: 15000,
+      timeoutMsg,
+    },
+  );
+  return latest ?? getPanelSnapshot();
+}
+
 /** 等目标候选出现在指定分组且处于选中态（Enter/Tab 会作用于它）。 */
 async function waitForSelectedOption(
   trigger: string,
@@ -374,10 +464,15 @@ function optionTexts(snapshot: PanelSnapshot) {
   return snapshot.options.map((option) => option.text);
 }
 
-function assertPanelExcludesSections(snapshot: PanelSnapshot, excludedSectionIds: string[]) {
+/** 排除断言按 section id 前缀匹配：`/` 面板的分组 id 带 scope 后缀（如 commands:project）。 */
+function assertPanelExcludesSections(snapshot: PanelSnapshot, excludedSectionIdPrefixes: string[]) {
   const actualSectionIds = optionSectionIds(snapshot);
-  for (const excluded of excludedSectionIds) {
-    expect(actualSectionIds).not.toContain(excluded);
+  for (const excluded of excludedSectionIdPrefixes) {
+    expect(
+      actualSectionIds.filter(
+        (sectionId) => sectionId === excluded || sectionId.startsWith(`${excluded}:`),
+      ),
+    ).toEqual([]);
   }
 }
 

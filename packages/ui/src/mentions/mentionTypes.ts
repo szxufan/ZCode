@@ -18,7 +18,11 @@ export interface MentionItemData {
   /** 只用于候选展示；执行路径与 canonical 链接不依赖 root 名。 */
   rootName?: string;
   boardId?: string;
-  scope?: "built-in" | "workspace" | "user" | "plugin";
+  /**
+   * 来源域随类别而异：技能/子智能体为 workspace/user/plugin/built-in；
+   * `/` 面板的命令建议额外携带协议 scope（project/builtin），见 slash-panel-scope-grouping spec。
+   */
+  scope?: "built-in" | "workspace" | "user" | "plugin" | "project" | "builtin";
   source?: "built-in" | "user" | "plugin";
   model?: string;
   /** Plugin 引用的稳定身份（`name@marketplace`），canonical 链接目标；label 不参与身份。 */

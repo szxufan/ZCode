@@ -55,6 +55,7 @@ import {
   buildSubagentSuggestions,
   buildSlashSuggestions,
   getTextAroundCursor,
+  groupSlashSuggestionsByScope,
   isAppSlashCommandSuggestion,
   normalizeSlashCommandValue,
   type SlashCommandPluginProps,
@@ -234,13 +235,27 @@ export function SlashCommandPlugin({
     () => filterPromptInputSuggestions(skillSuggestions, activeTrigger?.query ?? null),
     [skillSuggestions, activeTrigger?.query],
   );
+  // 先过滤（保持组内匹配评分序），再按来源稳定分桶：项目级 → 用户全局 → 插件 → 内置。
+  // 见 docs/specs/slash-panel-scope-grouping.md。
+  const groupedCommandSuggestions = useMemo(
+    () => groupSlashSuggestionsByScope(filteredCommandSuggestions, "command"),
+    [filteredCommandSuggestions],
+  );
+  const groupedSkillSuggestions = useMemo(
+    () => groupSlashSuggestionsByScope(filteredSkillSuggestions, "skill"),
+    [filteredSkillSuggestions],
+  );
+  const groupedSubagentSuggestions = useMemo(
+    () => groupSlashSuggestionsByScope(filteredSubagentSuggestions, "subagent"),
+    [filteredSubagentSuggestions],
+  );
   const filteredSuggestions = useMemo(
     () => [
-      ...filteredCommandSuggestions,
-      ...filteredSkillSuggestions,
-      ...filteredSubagentSuggestions,
+      ...groupedCommandSuggestions.flatMap((bucket) => bucket.items),
+      ...groupedSkillSuggestions.flatMap((bucket) => bucket.items),
+      ...groupedSubagentSuggestions.flatMap((bucket) => bucket.items),
     ],
-    [filteredCommandSuggestions, filteredSkillSuggestions, filteredSubagentSuggestions],
+    [groupedCommandSuggestions, groupedSkillSuggestions, groupedSubagentSuggestions],
   );
   const activeSignature = useMemo(
     () => getPromptInputTriggerSignature(activeTrigger),
@@ -513,11 +528,11 @@ export function SlashCommandPlugin({
   const panelSections = useSlashCommandMentionPanelSections(
     intl,
     commands.length,
-    filteredCommandSuggestions,
-    filteredSkillSuggestions,
+    groupedCommandSuggestions,
+    groupedSkillSuggestions,
     skillsLoading,
     skillsError,
-    filteredSubagentSuggestions,
+    groupedSubagentSuggestions,
     subagentsLoading,
     subagentsError,
   );

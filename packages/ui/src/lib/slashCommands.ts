@@ -103,6 +103,8 @@ export function clientCustomCommandToSlashCommand(command: ClientCustomCommand):
     description: command.description,
     inputHint: `/${command.displayName}${command.argumentHint ? ` ${command.argumentHint}` : ""}`,
     source: "custom",
+    // `/` 面板按「项目级 → 用户全局 → 插件 → 内置」分组展示（docs/specs/slash-panel-scope-grouping.md）。
+    scope: command.scope,
   };
 }
 

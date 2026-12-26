@@ -47,8 +47,21 @@ export async function listProtocolSlashCommands(
         inputHint: `/${command.name}${command.argumentHint ? ` ${command.argumentHint}` : ""}`,
         name: command.name,
         source: "custom" as const,
+        // `/` 面板按「项目级 → 用户全局 → 插件 → 内置」分组（docs/specs/slash-panel-scope-grouping.md）：
+        // scope 映射 agent 侧的 CustomCommandScope，插件命令单独成组，system/admin 归入用户全局。
+        scope: protocolSlashCommandScope(command),
       })),
   ];
+}
+
+function protocolSlashCommandScope(command: {
+  scope: "project" | "user" | "system" | "admin";
+  source: "agents" | "zcode" | "plugin";
+}): "project" | "user" | "plugin" {
+  if (command.source === "plugin") {
+    return "plugin";
+  }
+  return command.scope === "project" ? "project" : "user";
 }
 
 /** App `/` 面板按本目录顺序展示；内置段的顺序由 APP_PROTOCOL_VISIBLE_BUILTIN_SLASH_COMMAND_NAMES 决定。 */
@@ -62,6 +75,7 @@ function listAppProtocolBuiltinSlashCommands(): ZCodeSlashCommand[] {
         inputHint: command.usage,
         name: command.name,
         source: "builtin" as const,
+        scope: "builtin" as const,
       },
     ];
   });

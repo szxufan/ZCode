@@ -44,6 +44,27 @@ export interface AppSlashCommand {
 
 const APP_SLASH_SUGGESTION_ID_PREFIX = "app-slash:";
 
+/**
+ * `/` 面板的来源分组桶，展示顺序固定为「项目级 → 用户全局 → 插件 → 内置」。
+ * 见 docs/specs/slash-panel-scope-grouping.md。
+ */
+export type SlashPanelScopeGroup = "project" | "user" | "plugin" | "builtin";
+
+export const SLASH_PANEL_SCOPE_GROUP_ORDER: readonly SlashPanelScopeGroup[] = [
+  "project",
+  "user",
+  "plugin",
+  "builtin",
+];
+
+/** 命令建议的作用域；旧 Agent 不下发 scope，按 source 回退（builtin → builtin，custom → user）。 */
+function resolveCommandSuggestionScope(command: Pick<ZCodeSlashCommand, "source" | "scope">) {
+  if (command.scope) {
+    return command.scope;
+  }
+  return command.source === "builtin" ? "builtin" : "user";
+}
+
 export function buildAppSlashCommandSuggestions(
   commands: readonly AppSlashCommand[],
 ): PromptInputSuggestionItem[] {
@@ -60,6 +81,7 @@ export function buildAppSlashCommandSuggestions(
         label: command.label ?? `/${value}`,
         description: command.description,
         keywords: [...new Set([value, command.description, ...(command.keywords ?? [])])],
+        data: { scope: "builtin" },
       },
     ];
   });
@@ -106,6 +128,7 @@ export function buildSlashSuggestions(commands: ZCodeSlashCommand[]): PromptInpu
         label: command.inputHint?.trim() || `/${value}`,
         description: command.description,
         keywords: [...new Set([value, command.name, command.description, command.inputHint ?? ""])],
+        data: { scope: resolveCommandSuggestionScope(command) },
       },
     ];
   });
@@ -151,6 +174,78 @@ function mapSubagentMentionItemToSuggestion(item: MentionItem): PromptInputSugge
     keywords: [...new Set([...(item.keywords ?? []), "subagent", "agent"])],
     data: item.data,
   };
+}
+
+/** `/` 面板条目的类别；决定 scope 到分组桶的归一化规则。 */
+export type SlashPanelSuggestionKind = "command" | "skill" | "subagent";
+
+/**
+ * 把单个建议归入来源逻辑组。三类的原始 scope 枚举不同（命令协议 scope、技能 workspace/user/plugin、
+ * 子智能体 AgentScope+AgentSource），这里统一映射到 SlashPanelScopeGroup，规则见
+ * docs/specs/slash-panel-scope-grouping.md。命令/技能识别不了的条目归入 user；子智能体识别不了的
+ * 归入 builtin（展示在最后，不打断分组）。子智能体 plugin 与 builtin 的展示合并在分桶阶段完成。
+ */
+export function getSlashSuggestionScopeGroup(
+  suggestion: PromptInputSuggestionItem,
+  kind: SlashPanelSuggestionKind,
+): SlashPanelScopeGroup {
+  const scope = suggestion.data?.scope;
+  const source = suggestion.data?.source;
+
+  if (kind === "skill") {
+    if (scope === "workspace") return "project";
+    if (scope === "plugin") return "plugin";
+    return "user";
+  }
+
+  if (kind === "subagent") {
+    if (scope === "workspace") return "project";
+    if (source === "plugin") return "plugin";
+    if (scope === "user") return "user";
+    return "builtin";
+  }
+
+  if (scope === "project" || scope === "user" || scope === "plugin" || scope === "builtin") {
+    return scope;
+  }
+  if (suggestion.id.startsWith(APP_SLASH_SUGGESTION_ID_PREFIX)) {
+    return "builtin";
+  }
+  return "user";
+}
+
+export interface SlashPanelScopeBucket {
+  group: SlashPanelScopeGroup;
+  items: PromptInputSuggestionItem[];
+}
+
+/**
+ * 按来源分组桶拆分建议列表，桶间顺序固定为「项目级 → 用户全局 → 插件 → 内置」。
+ * 稳定分桶：桶内保持传入顺序（有查询词时即匹配评分序）。空桶不出现在结果里。
+ */
+export function groupSlashSuggestionsByScope(
+  suggestions: readonly PromptInputSuggestionItem[],
+  kind: SlashPanelSuggestionKind,
+): SlashPanelScopeBucket[] {
+  const buckets = new Map<SlashPanelScopeGroup, PromptInputSuggestionItem[]>();
+  for (const suggestion of suggestions) {
+    let group = getSlashSuggestionScopeGroup(suggestion, kind);
+    // 修复原因：子智能体的插件与内置共用「内置与插件子智能体」标题（spec），
+    // 若保留两个桶会渲染两个同标题的相邻子分组；展示层合并进 builtin 桶。
+    if (kind === "subagent" && group === "plugin") {
+      group = "builtin";
+    }
+    const bucket = buckets.get(group);
+    if (bucket) {
+      bucket.push(suggestion);
+    } else {
+      buckets.set(group, [suggestion]);
+    }
+  }
+  return SLASH_PANEL_SCOPE_GROUP_ORDER.flatMap((group) => {
+    const items = buckets.get(group);
+    return items && items.length > 0 ? [{ group, items }] : [];
+  });
 }
 
 export function replaceActiveSlashToken(
