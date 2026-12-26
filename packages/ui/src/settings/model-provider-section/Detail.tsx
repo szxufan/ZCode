@@ -10,6 +10,7 @@ import type {
   SavePersonalModelDraftInput,
 } from "@zcode/provider";
 import type { ModelProviderNavItem } from "./constants.js";
+import { FeatureModelBindingsCard } from "./FeatureModelBindingsCard.js";
 import { InlineEditableProviderCard } from "./InlineEditableProviderCard.js";
 import { ModelProviderLoadingCard } from "./StatusCards.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -69,6 +70,10 @@ export function ModelProviderSectionDetail({
         {intl.formatMessage({ id: "settings.modelProvider.empty" })}
       </div>
     );
+  }
+
+  if (selectedNavItem.type === "feature-models") {
+    return <FeatureModelBindingsCard />;
   }
 
   if (!selectedNavItem.provider) {

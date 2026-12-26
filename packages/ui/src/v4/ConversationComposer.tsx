@@ -652,7 +652,11 @@ function ConversationComposerImpl({
     targetSelectionPendingRef.current = pending;
     setTargetSelectionPending(pending);
   }, []);
-  const disabled = disabledProp || !remoteAvailable || targetSelectionPending;
+  // Bug 原因（2026-12-25 用户报告）：断线曾把 !remoteAvailable 并进 disabled，编辑器被置为
+  // contenteditable=false：Electron 右键菜单判定 isEditable=false 且无选区时不弹出编辑菜单，
+  // 草稿无法复制也无法继续编辑。草稿是本地资产，断线只封锁发送（canSend / submitDisabled /
+  // handleSubmit 各自校验 remoteAvailable），编辑与复制保持可用。
+  const disabled = disabledProp || targetSelectionPending;
   const { intl, locale } = useZCodeIntl();
   const services = useOptionalServices();
   const conversationTelemetry = useScopedConversationTelemetrySupervisor({
@@ -1437,6 +1441,8 @@ function ConversationComposerImpl({
   const canReload = recoveryAllowed && reloadText && remoteAvailable;
   const canSend =
     !connectionPending &&
+    // 断线只封锁发送：编辑器保持可编辑（见上方 disabled 注释），发送在这里独立拦截。
+    remoteAvailable &&
     !disabled &&
     !pending &&
     hasDraftToSubmit &&
@@ -3076,6 +3082,19 @@ function ConversationComposerImpl({
             })}
           </div>
         ) : null}
+        {/* 无模型选择时发送被提交门禁静默禁用；目录就绪仍无选择必须给出可见解释
+            （spec：docs/specs/per-feature-model-binding.md），不能只靠按钮置灰。 */}
+        {!disabled &&
+        !draftConfig?.modelSelection &&
+        modelSelectionView?.providers.some((provider) => provider.models.length > 0) ? (
+          <div
+            role="status"
+            data-testid="chat-composer-model-missing-notice"
+            className="relative z-10 mb-2 w-full rounded-lg border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/10 px-3 py-2 text-ui-base text-foreground"
+          >
+            {intl.formatMessage({ id: "chat.error.selectModelFirst" })}
+          </div>
+        ) : null}
         <ChatPromptEditor
           extraPlugins={elementMentionPlugin}
           workspacePath={workspacePath}
@@ -3093,7 +3112,11 @@ function ConversationComposerImpl({
             pending ||
             connectionPending ||
             (!canReload &&
-              (runtimeBlocked || !routingAllowsSend || !attachmentsReady || !submissionReady))
+              (!remoteAvailable ||
+                runtimeBlocked ||
+                !routingAllowsSend ||
+                !attachmentsReady ||
+                !submissionReady))
           }
           allowSubmitWhenEmpty={
             // 发送按钮已把代码评论视为可发送上下文，但这里曾漏掉同一状态，

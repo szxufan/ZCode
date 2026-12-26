@@ -4,9 +4,11 @@ import {
   AGENT_PROMPT_PROFILES_MAX,
   composeDefaultAgentPromptBody,
   type AgentPromptProfile,
+  type ModelSelection,
 } from "@zcode/shared";
 import {
   AGENT_PROMPT_DRAFT_EMPTY_OUTPUT_CODE,
+  AGENT_PROMPT_DRAFT_MODEL_UNBOUND_CODE,
   AGENT_PROMPT_DRAFT_WORKSPACE_REQUIRED_CODE,
 } from "@zcode/services";
 import {
@@ -20,6 +22,7 @@ import {
   PlusIcon,
   RotateCcwIcon,
   SparklesIcon,
+  SquareIcon,
   Trash2Icon,
   Undo2Icon,
 } from "lucide-react";
@@ -27,6 +30,8 @@ import { runUserActionAsync } from "@/lib/userActionTelemetry.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Textarea } from "@/components/ui/textarea.js";
+import { useServices } from "@/hooks/useServices.js";
+import { useModelSelectionServiceView } from "@/hooks/useModelSelectionView.js";
 import { useZCodeIntl, type IntlInstance } from "@/i18n/IntlProvider.js";
 import { SettingsGroupCard, SettingsRow } from "@/settings/SettingsPageParts.js";
 
@@ -48,14 +53,15 @@ interface AgentPromptSectionProps {
    */
   aiWorkspacePath?: string;
   /**
-   * 由 SettingsPage 注入：解析本机默认模型（modelSelectionService.getView()
-   * .preferredSelection）后转调 zcodeAgentService.generateAgentPromptDraft。
-   * 结果只回填草稿，不落盘。
+   * 由 SettingsPage 注入：读取本机功能绑定 featureSelections["agent-prompt-draft"]
+   * 后转调 zcodeAgentService.generateAgentPromptDraft。结果只回填草稿，不落盘。
+   * signal 为用户停止（spec §6 取消语义）：abort 后回调以 AbortError 拒绝。
    */
   onGenerateDraft: (input: {
     instruction: string;
     mode: "generate" | "revise";
     baseContent?: string;
+    signal?: AbortSignal;
   }) => Promise<string>;
 }
 
@@ -87,10 +93,20 @@ function agentPromptDraftErrorText(intl: IntlInstance, message: string): string 
   if (message === AGENT_PROMPT_DRAFT_EMPTY_OUTPUT_CODE) {
     return intl.formatMessage({ id: "settings.agentPrompt.ai.emptyOutput" });
   }
-  if (message === "agent-prompt-draft.model-missing") {
-    return intl.formatMessage({ id: "settings.agentPrompt.ai.modelMissing" });
+  if (message === AGENT_PROMPT_DRAFT_MODEL_UNBOUND_CODE) {
+    return intl.formatMessage({ id: "settings.agentPrompt.ai.modelUnbound" });
   }
   return message;
+}
+
+/** AbortError / DOMException abort 都视为用户主动停止，不算失败（spec §6 取消语义）。 */
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error as { name?: unknown }).name === "AbortError"
+  );
 }
 
 export function AgentPromptSection({
@@ -102,6 +118,7 @@ export function AgentPromptSection({
   onGenerateDraft,
 }: AgentPromptSectionProps) {
   const { intl } = useZCodeIntl();
+  const services = useServices();
   const [draft, setDraft] = useState<EditorDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -109,12 +126,29 @@ export function AgentPromptSection({
   const [aiInstruction, setAiInstruction] = useState("");
   const [aiPending, setAiPending] = useState(false);
   const [undoContent, setUndoContent] = useState<string | null>(null);
+  // 用户停止当前 AI 请求的控制器；pending 期间「停止」按钮 abort 它。
+  const aiAbortRef = useRef<AbortController | null>(null);
+  // AI 生成模型来自本机功能绑定（spec：per-feature-model-binding）；仅在编辑器打开时订阅目录。
+  const modelSelectionService = services.modelSelectionService ?? null;
+  const modelSelectionRead = useModelSelectionServiceView(
+    modelSelectionService,
+    Boolean(modelSelectionService) && draft !== null,
+  );
+  const aiModelSelection: ModelSelection | undefined =
+    modelSelectionRead.state.status === "ready"
+      ? modelSelectionRead.state.view.featureSelections["agent-prompt-draft"]
+      : undefined;
+  // 目录未就绪时不能把「加载中」展示成「未绑定」，只有 ready 且无绑定才是提示态。
+  const aiModelUnbound =
+    modelSelectionRead.state.status === "ready" && !aiModelSelection;
   // 异步回调里读发起时的草稿实时状态（StrictMode 下 state updater 必须保持纯函数，
   // 不能借用 updater 副作用做判断）。
   const draftRef = useRef<EditorDraft | null>(null);
   useEffect(() => {
     draftRef.current = draft;
   }, [draft]);
+  // 离开设置页会卸载本组件；不能留住在途 AI 请求继续消耗模型调用。
+  useEffect(() => () => aiAbortRef.current?.abort(), []);
 
   const isBuiltinActive = !activeProfileId || activeProfileId === AGENT_PROMPT_BUILTIN_PROFILE_ID;
   const activeProfile = useMemo(
@@ -124,7 +158,10 @@ export function AgentPromptSection({
 
   // 草稿与撤销点是同一份状态：新建/编辑/关闭都必须经由这里，
   // 避免 undoContent 跨草稿泄漏（取消 A 档后打开 B 档撤销点写进 B 档正文）。
+  // 切换/关闭草稿同时中止在途 AI 请求：stale 校验会丢弃结果，主动 abort 让 CLI 也停下。
   const resetDraft = (next: EditorDraft | null) => {
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
     draftRef.current = next;
     setDraft(next);
     setUndoContent(null);
@@ -148,7 +185,8 @@ export function AgentPromptSection({
   };
 
   // AI 生成/修改：结果只回填草稿（覆盖前值保留为一键撤销），是否保存仍由用户决定。
-  // pending 期间正文 Textarea 已禁用，完成时再校验草稿未被切换，防止撤销点写入另一份档。
+  // 发起时创建 AbortController；用户停止以 AbortError 拒绝且不展示为错误（spec §6 取消语义）。
+  // 完成时校验草稿未被切换，防止撤销点写入另一份档。
   const runAiDraft = async (mode: AgentPromptAiMode) => {
     const instruction = aiInstruction.trim();
     if (!instruction) {
@@ -160,6 +198,8 @@ export function AgentPromptSection({
     setError(null);
     const previousContent = draft.content;
     const draftId = draft.id;
+    const abort = new AbortController();
+    aiAbortRef.current = abort;
     try {
       await runUserActionAsync({
         input: {
@@ -174,12 +214,15 @@ export function AgentPromptSection({
             instruction,
             mode,
             ...(mode === "revise" ? { baseContent: previousContent } : {}),
+            signal: abort.signal,
           });
           const isStale = () => {
             const current = draftRef.current;
-            return !current || current.id !== draftId;
+            // 草稿被切换/关闭，或 pending 期间用户手动编辑过正文：都视为过期，
+            // AI 结果不覆盖（spec §6：正文在 pending 期间保持可编辑，靠此校验防静默覆盖）。
+            return !current || current.id !== draftId || current.content !== previousContent;
           };
-          if (isStale()) return;
+          if (isStale() || abort.signal.aborted) return;
           setDraft((current) => (current ? { ...current, content: text } : current));
           // 撤销点只属于发起时的草稿：pending 期间草稿被取消/切换（resetDraft 已清空 undoContent）
           // 时不写入，避免跨档泄漏。
@@ -187,10 +230,17 @@ export function AgentPromptSection({
         },
       });
     } catch (cause) {
-      setError(agentPromptDraftErrorText(intl, getErrorMessage(cause)));
+      if (!isAbortError(cause)) {
+        setError(agentPromptDraftErrorText(intl, getErrorMessage(cause)));
+      }
     } finally {
+      if (aiAbortRef.current === abort) aiAbortRef.current = null;
       setAiPending(false);
     }
+  };
+
+  const stopAiDraft = () => {
+    aiAbortRef.current?.abort();
   };
 
   const undoAiDraft = () => {
@@ -406,9 +456,22 @@ export function AgentPromptSection({
         <SettingsGroupCard>
           <div className="flex flex-col gap-3 p-4">
             <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-3">
-              <div className="flex items-center gap-1.5 text-sm font-medium">
-                <SparklesIcon className="size-4" />
-                {intl.formatMessage({ id: "settings.agentPrompt.ai.title" })}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-sm font-medium">
+                  <SparklesIcon className="size-4" />
+                  {intl.formatMessage({ id: "settings.agentPrompt.ai.title" })}
+                </div>
+                {aiModelSelection ? (
+                  <span
+                    className="text-xs text-muted-foreground"
+                    data-testid="settings-agent-prompt-ai-model"
+                  >
+                    {intl.formatMessage(
+                      { id: "settings.agentPrompt.ai.modelBound" },
+                      { model: `${aiModelSelection.providerId}/${aiModelSelection.modelId}` },
+                    )}
+                  </span>
+                ) : null}
               </div>
               <Input
                 value={aiInstruction}
@@ -422,11 +485,13 @@ export function AgentPromptSection({
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={aiPending || !aiWorkspacePath}
+                  disabled={aiPending || !aiWorkspacePath || !aiModelSelection}
                   title={
-                    aiWorkspacePath
-                      ? undefined
-                      : intl.formatMessage({ id: "settings.agentPrompt.ai.workspaceRequired" })
+                    !aiWorkspacePath
+                      ? intl.formatMessage({ id: "settings.agentPrompt.ai.workspaceRequired" })
+                      : aiModelUnbound
+                        ? intl.formatMessage({ id: "settings.agentPrompt.ai.modelUnbound" })
+                        : undefined
                   }
                   onClick={() => void runAiDraft("generate")}
                 >
@@ -435,20 +500,30 @@ export function AgentPromptSection({
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={aiPending || !aiWorkspacePath || draft.content.trim().length === 0}
+                  disabled={
+                    aiPending || !aiWorkspacePath || !aiModelSelection || draft.content.trim().length === 0
+                  }
                   title={
-                    aiWorkspacePath
-                      ? undefined
-                      : intl.formatMessage({ id: "settings.agentPrompt.ai.workspaceRequired" })
+                    !aiWorkspacePath
+                      ? intl.formatMessage({ id: "settings.agentPrompt.ai.workspaceRequired" })
+                      : aiModelUnbound
+                        ? intl.formatMessage({ id: "settings.agentPrompt.ai.modelUnbound" })
+                        : undefined
                   }
                   onClick={() => void runAiDraft("revise")}
                 >
                   {intl.formatMessage({ id: "settings.agentPrompt.ai.revise" })}
                 </Button>
                 {aiPending ? (
-                  <span className="text-sm text-muted-foreground">
-                    {intl.formatMessage({ id: "settings.agentPrompt.ai.pending" })}
-                  </span>
+                  <>
+                    <span className="text-sm text-muted-foreground">
+                      {intl.formatMessage({ id: "settings.agentPrompt.ai.pending" })}
+                    </span>
+                    <Button variant="ghost" size="sm" onClick={stopAiDraft}>
+                      <SquareIcon className="size-4" />
+                      {intl.formatMessage({ id: "settings.agentPrompt.ai.stop" })}
+                    </Button>
+                  </>
                 ) : null}
                 {undoContent !== null && !aiPending ? (
                   <Button variant="ghost" size="sm" onClick={undoAiDraft}>
@@ -460,6 +535,11 @@ export function AgentPromptSection({
               {!aiWorkspacePath ? (
                 <p className="text-xs text-muted-foreground">
                   {intl.formatMessage({ id: "settings.agentPrompt.ai.workspaceRequired" })}
+                </p>
+              ) : null}
+              {aiWorkspacePath && aiModelUnbound ? (
+                <p className="text-xs text-muted-foreground">
+                  {intl.formatMessage({ id: "settings.agentPrompt.ai.modelUnbound" })}
                 </p>
               ) : null}
             </div>
@@ -485,9 +565,8 @@ export function AgentPromptSection({
                 value={draft.content}
                 rows={16}
                 className="font-mono text-xs"
-                // AI pending 期间锁正文：防止用户编辑被异步回填的 AI 结果静默覆盖，
-                // 也防止过期的 previousContent 被写进撤销点（spec §6 结果语义）。
-                disabled={aiPending}
+                // AI pending 期间正文保持可编辑（spec §6 取消语义）：回填前有 stale 草稿校验，
+                // 用户手动编辑会清空撤销点，AI 结果只在草稿未变且未被停止时覆盖正文。
                 onChange={(event) => {
                   setUndoContent(null);
                   setDraft((current) =>
@@ -504,7 +583,7 @@ export function AgentPromptSection({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={saving || aiPending}
+                disabled={saving}
                 onClick={() => resetDraft(null)}
               >
                 {intl.formatMessage({ id: "settings.agentPrompt.action.cancel" })}

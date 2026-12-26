@@ -58,7 +58,9 @@ describe(CASE_MARKER, () => {
       },
     );
 
-    const defaultModelSelection = {
+    // 全局默认已移除（per-feature-model-binding）：同一回归意图（文件里的失效选择
+    // 不得破坏 provisioning 同步）改用功能绑定承载。
+    const staleFeatureBinding = {
       providerId: "e2e-removed-provider",
       modelId: "e2e-removed-model",
     };
@@ -67,7 +69,10 @@ describe(CASE_MARKER, () => {
       pollingIntervalMs: false,
     });
     try {
-      await personal.update((current) => ({ ...current, defaultModelSelection }));
+      await personal.update((current) => ({
+        ...current,
+        featureModelSelections: { "git-commit-message": staleFeatureBinding },
+      }));
       await $('[data-testid="ssh-error"]')
         .$('.//button[normalize-space(.)="重试" or normalize-space(.)="Retry"]')
         .click();
@@ -84,7 +89,9 @@ describe(CASE_MARKER, () => {
       });
       expect(tab.remoteHost).toBe(config.host);
       expect(tab.secretPersistedInTab).toBe(false);
-      expect((await personal.read()).defaultModelSelection).toEqual(defaultModelSelection);
+      expect((await personal.read()).featureModelSelections?.["git-commit-message"]).toEqual(
+        staleFeatureBinding,
+      );
       expect(await readHostProcesses()).toEqual(hosts);
     } finally {
       personal.dispose();

@@ -1,4 +1,4 @@
-import { NodePersonalProviderConfigRepository } from "@zcode/provider-node";
+import { ZCODE_AGENT_PROVIDER } from "@zcode/shared";
 import { getE2EAppDataPaths, waitForWorkspaceApp } from "./desktop-app.js";
 import { reloadElectronSessionSafely } from "./e2e-electron-reload.js";
 import { flushElectronStorageData } from "./e2e-electron-storage.js";
@@ -13,19 +13,64 @@ export interface ModelProviderRestartOptions {
 }
 
 export async function seedTurboAgentStartupModel(providerId: string, modelId: string) {
-  // 默认选择与 Provider 共用同一份 Personal 文件，seed 必须保留已有模型配置。
-  const repository = new NodePersonalProviderConfigRepository({
-    filePath: paths.configFile,
-    pollingIntervalMs: false,
-  });
-  try {
-    await repository.update((current) => ({
-      ...current,
-      defaultModelSelection: { providerId, modelId },
-    }));
-  } finally {
-    repository.dispose();
-  }
+  // 全局默认模型已移除（spec：per-feature-model-binding）：启动模型写入当前项目的
+  // Composer Recent，由新任务草稿初始化读取；不再写 provider_config.json。
+  await browser.execute(
+    (workspacePath, selection, appProvider) => {
+      const state = (
+        window as Window & {
+          __zcodeSessionStoreE2E?: {
+            getState(): { workspaces: Record<string, { draftProjectId?: string | null }> };
+          };
+        }
+      ).__zcodeSessionStoreE2E?.getState().workspaces[workspacePath];
+      if (!state) throw new Error(`当前工作区草稿状态未就绪: ${workspacePath}`);
+      const recentKey = `zcode-composer-recent:v2:${JSON.stringify([
+        "desktop",
+        "local",
+        state.draftProjectId ?? null,
+      ])}`;
+      const parseRecord = (raw: string | null): Record<string, unknown> | null => {
+        if (!raw) return null;
+        try {
+          const value: unknown = JSON.parse(raw);
+          return value && typeof value === "object" && !Array.isArray(value)
+            ? (value as Record<string, unknown>)
+            : null;
+        } catch {
+          return null;
+        }
+      };
+      const previous = parseRecord(window.localStorage.getItem(recentKey)) ?? {};
+      // 旧的 workspace 级 Recent（ensureUpstreamProviderForE2E 仍会写）作为档位来源，
+      // 保持「启动模型 + 默认思考档位」的旧 fixture 语义；身份不匹配时不借用。
+      const legacy = parseRecord(
+        window.localStorage.getItem(`zcode-model-selection-recent-v1:${workspacePath}`),
+      );
+      const legacySelection =
+        legacy && typeof legacy.modelSelection === "object" && legacy.modelSelection !== null
+          ? (legacy.modelSelection as Record<string, unknown>)
+          : legacy;
+      const legacyOptions =
+        legacySelection?.providerId === selection.providerId &&
+        legacySelection?.modelId === selection.modelId &&
+        legacySelection.options &&
+        typeof legacySelection.options === "object"
+          ? legacySelection.options
+          : undefined;
+      window.localStorage.setItem(
+        recentKey,
+        JSON.stringify({
+          ...previous,
+          modelSelection: { ...selection, ...(legacyOptions ? { options: legacyOptions } : {}) },
+        }),
+      );
+      window.localStorage.setItem("zcode-last-agent-provider", appProvider);
+    },
+    paths.workspace,
+    { providerId, modelId },
+    ZCODE_AGENT_PROVIDER,
+  );
 }
 
 export async function restartIntoWorkspacePreservingProfile(

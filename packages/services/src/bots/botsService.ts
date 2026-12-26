@@ -2650,11 +2650,11 @@ export function createBotsService(
     const original = await ensureDraftOptions(context);
     const view = await readModelSelectionView(context, original.modelSelection);
     // 菜单也必须展示派发将使用的身份。这里只返回副本；查看菜单不能写回原草稿。
+    // 未配置模型不再回退全局默认（spec：docs/specs/per-feature-model-binding.md）：
+    // 展示为空，首发由提交边界报错要求先 /model 配置。
     return {
       ...original,
-      modelSelection:
-        (original.modelSelection ? view?.effectiveSelection : view?.preferredSelection) ??
-        undefined,
+      modelSelection: (original.modelSelection ? view?.effectiveSelection : undefined) ?? undefined,
     };
   }
 
@@ -2667,9 +2667,8 @@ export function createBotsService(
       resolvedView === undefined
         ? await readModelSelectionView(context, draftOptions.modelSelection)
         : resolvedView;
-    const selection = draftOptions.modelSelection
-      ? view?.effectiveSelection
-      : view?.preferredSelection;
+    // 未配置模型的草稿没有可展示的思考档位（不回退全局默认，spec：per-feature-model-binding）。
+    const selection = draftOptions.modelSelection ? view?.effectiveSelection : undefined;
     if (!selection) return [];
     const model = view?.providers
       .find((provider) => provider.providerId === selection.providerId)
@@ -6663,13 +6662,14 @@ export function createBotsService(
       : [];
     const isDraftStatus = context.mode === "draft" || !context.activeTaskId;
     const draftOptions = !statusTask && isDraftStatus ? await ensureDraftOptions(context) : null;
-    // Bot Draft 属于 Select：未显式固定模型时只展示目标 Host 当前首选，不把默认值写回配置。
+    // Bot Draft 属于 Select：未显式固定模型时不回退全局默认（spec：per-feature-model-binding），
+    // /status 展示 "-"，由用户经 /model 显式配置。
     const draftView = draftOptions
       ? await readModelSelectionView(context, draftOptions.modelSelection)
       : null;
     const draftEffectiveSelection = draftOptions?.modelSelection
       ? draftView?.effectiveSelection
-      : draftView?.preferredSelection;
+      : undefined;
     const statusModel =
       readConfigSelectCurrentValue(activeTaskConfigOptions, "model") ??
       statusTask?.model ??
@@ -7790,15 +7790,17 @@ export function createBotsService(
         auth.context.draftOptions ?? (await buildInitializedDraftOptions(auth.context));
       // 原因：直接提交旧账号身份会绕过统一解析。只在首次创建前解析原意图；
       // 后续创建、配置和首发固定这份结果；绑定后以 Session 原选择解析下一次新输入。
+      // 未配置模型的草稿不回退全局默认（spec：per-feature-model-binding）：
+      // 首发报错要求先经 /model 配置，文案走 bots 既有 modelMissing 提示。
       const selectionView = await readModelSelectionView(auth.context, draftOptions.modelSelection);
       const submissionModelSelection = draftOptions.modelSelection
         ? selectionView?.effectiveSelection
-        : selectionView?.preferredSelection;
+        : undefined;
       if (
         !submissionModelSelection ||
         (draftOptions.modelSelection && selectionView?.selectionIssue)
       ) {
-        throw new BotAdminRequiredError("model", "Bot 无法从目标 Host 解析 Submission 模型");
+        throw new BotAdminRequiredError("model", "Bot 未配置模型，请先使用 /model 选择模型");
       }
       const submissionDraftOptions: BotDraftOptions = {
         ...draftOptions,
@@ -9491,13 +9493,13 @@ export function createBotsService(
                 originalOptions,
                 view,
               );
-              // 同一个快照给出候选与当前模型；失效原意图不能因副本为空退回 preferred。
+              // 同一个快照给出候选与当前模型；未配置模型的草稿保持空（不回退全局默认，
+              // spec：per-feature-model-binding），配置命令输出 "-" 引导 /model。
               const draftOptions = {
                 ...originalOptions,
                 modelSelection:
-                  (originalOptions.modelSelection
-                    ? view?.effectiveSelection
-                    : view?.preferredSelection) ?? undefined,
+                  (originalOptions.modelSelection ? view?.effectiveSelection : undefined) ??
+                  undefined,
               };
               const displayOptions = listConfigSelectOptions(optionSource, commandName, {
                 locale: auth.locale,

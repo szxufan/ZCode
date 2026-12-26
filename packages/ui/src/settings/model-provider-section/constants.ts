@@ -25,15 +25,25 @@ export interface CodingPlanEntitlementState {
   error: string | null;
 }
 
-export type ModelProviderNavItem = {
-  key: string;
-  type: "custom";
-  label: string;
-  provider: ProviderSettingsFormProvider;
-  statusActive: boolean;
-};
+export type ModelProviderNavItem =
+  | {
+      /** 「功能模型」固定节点：按功能绑定后台用模型（spec：per-feature-model-binding）。 */
+      key: string;
+      type: "feature-models";
+      label: string;
+    }
+  | {
+      key: string;
+      type: "custom";
+      label: string;
+      provider: ProviderSettingsFormProvider;
+      statusActive: boolean;
+    };
 
-export type ModelProviderNavGroupId = "custom";
+export type ModelProviderNavGroupId = "feature-models" | "custom";
+
+/** 「功能模型」节点的稳定 key；custom 节点 key 带 `custom:` 前缀，不会冲突。 */
+export const MODEL_PROVIDER_FEATURE_MODELS_NODE_KEY = "feature-models";
 
 export interface ModelProviderNavGroup {
   id: ModelProviderNavGroupId;

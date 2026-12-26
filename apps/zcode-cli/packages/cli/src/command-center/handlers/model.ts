@@ -1,7 +1,6 @@
 import type { TuiSubmitPromptResult } from "@zcode/tui";
 import { parseModelPickerValue, type ModelSelection } from "@zcode/shared/model-selection";
 import { listAppEffortOptions } from "../effort-options.js";
-import { rememberCurrentModelSelection } from "../model-selection.js";
 import type { CommandCenterDeps, CommandCenterModelOption } from "../types.js";
 
 export async function handleModelCommand(
@@ -35,7 +34,6 @@ export async function handleModelCommand(
   try {
     const selection = resolveTuiModelSelection(args, options, selectedRef);
     const result = await app.setModel(selection);
-    const persistenceWarning = await rememberCurrentModelSelection(app, deps);
     const effortOptions = await listAppEffortOptions(app);
     return {
       ...(effortOptions ? { effortOptions } : {}),
@@ -43,7 +41,9 @@ export async function handleModelCommand(
       model: result.model,
       modelOptions: options,
       loginRequired: false,
-      response: `Model switched to ${result.model} (${selection.options!.reasoningLevel}).${persistenceWarning}`,
+      // 切换只影响当前会话；不再持久化为新会话默认模型
+      // （spec：docs/specs/per-feature-model-binding.md，全局默认模型已移除）。
+      response: `Model switched to ${result.model} (${selection.options!.reasoningLevel}).`,
       thoughtLevel: result.thoughtLevel ?? app.getThoughtLevel?.(),
     };
   } catch (error) {

@@ -127,14 +127,16 @@ export async function resolveAppForkBoundary(
 /**
  * 把 `modelId` 或 `providerId/modelId` 解析成完整选择，两者都可以用 `$<level>` 指定推理档位
  * （createSession 与客户端的 sendToSession 共用，§18.1 H10）。
- * 没给 model 时用偏好选择。必须唯一匹配、provider 不能隐藏、选项合法，否则不发命令。
+ * 没给 model 时用功能绑定 featureSelections["app-control-session"]
+ * （spec：per-feature-model-binding），未绑定即拒绝。必须唯一匹配、provider 不能隐藏、
+ * 选项合法，否则不发命令。
  */
 async function resolveModelSelection(
   models: AppControlServiceDependencies["models"],
   model: string | undefined,
 ) {
   const view = await models.getView();
-  let selection = view.preferredSelection;
+  let selection = view.featureSelections["app-control-session"];
   if (model) {
     // Bug 根因：这里原先拿整个字符串匹配模型 id，ListModels 说明里的 `$<level>` 后缀因此匹配不上，
     // 调用方只能去掉后缀，于是永远拿到最高档。
@@ -166,7 +168,10 @@ async function resolveModelSelection(
   )
     throw new SessionControlError(
       "unavailable",
-      "A complete executable model selection is required",
+      // 未显式传 model 且未绑定功能模型时的兜底文案（spec：per-feature-model-binding）。
+      !selection
+        ? "No model selection is bound for extension sessions. Pass an explicit model or bind one under Settings → Model settings → Feature models."
+        : "A complete executable model selection is required",
     );
   return { ...selection, options: { ...selection.options } };
 }

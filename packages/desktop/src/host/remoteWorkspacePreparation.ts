@@ -44,9 +44,39 @@ export async function prepareRemoteWorkspaceIdentity(
   bindWorkspaceIdentity?: (input: RemoteWorkspaceIdentityInput) => Promise<void>,
   options: { timeoutMs?: number } = {},
 ): Promise<void> {
-  const timeoutMs = options.timeoutMs ?? REMOTE_WORKSPACE_PREPARATION_TIMEOUT_MS;
   // Bug 原因：截止过去只让等待失败，不取消本次 admission。Host 的 bind 路径失败时不会 abort
   // 调用方信号，远端读目录在截止后返回，仍会继续登记身份。截止必须 abort 本次 admission。
+  return await raceWithPreparationDeadline(
+    input,
+    (signal) => prepareWorkspace(fileService, { ...input, signal }, bindWorkspaceIdentity),
+    options,
+  );
+}
+
+/**
+ * 「打开项目目录」的无响应截止只在这里实现（R8；UX spec「远端 30 秒没有返回时这一阶段失败」）。
+ * Bug 原因（2026-12-25 用户报告）：截止过去只包住 registry 连接阶段的 prepare；向导打开项目目录
+ * 实际等待的 selectProject → resolveProjectHostService → bindWorkspaceIdentity 直接调用能力，
+ * 不在截止保护内，远端文件操作卡住时这一步无限转圈。直接身份登记的路径必须经此包装。
+ */
+export async function bindRemoteWorkspaceIdentityWithDeadline(
+  input: RemoteWorkspaceIdentityInput,
+  bindWorkspaceIdentity: (input: RemoteWorkspaceIdentityInput) => Promise<void>,
+  options: { timeoutMs?: number } = {},
+): Promise<void> {
+  return await raceWithPreparationDeadline(
+    input,
+    (signal) => bindWorkspaceIdentity({ ...input, signal }),
+    options,
+  );
+}
+
+async function raceWithPreparationDeadline<T>(
+  input: RemoteWorkspaceIdentityInput,
+  operation: (signal: AbortSignal) => Promise<T>,
+  options: { timeoutMs?: number } = {},
+): Promise<T> {
+  const timeoutMs = options.timeoutMs ?? REMOTE_WORKSPACE_PREPARATION_TIMEOUT_MS;
   const deadlineController = new AbortController();
   const signal = input.signal
     ? AbortSignal.any([input.signal, deadlineController.signal])
@@ -65,10 +95,7 @@ export async function prepareRemoteWorkspaceIdentity(
     }, timeoutMs);
   });
   try {
-    await Promise.race([
-      prepareWorkspace(fileService, { ...input, signal }, bindWorkspaceIdentity),
-      deadline,
-    ]);
+    return await Promise.race([operation(signal), deadline]);
   } finally {
     clearTimeout(timer);
   }

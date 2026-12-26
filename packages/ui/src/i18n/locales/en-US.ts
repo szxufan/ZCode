@@ -2637,6 +2637,8 @@ const enUS: Record<string, string> = {
     "Enter or generate a commit message before committing.",
   "git.actionMenu.commitDialog.error.generateFailed":
     "Commit message generation failed. Try again or enter one manually.",
+  "git.actionMenu.commitDialog.error.modelUnbound":
+    "No model bound for commit message generation. Bind one under Settings → Model settings → Feature models.",
   "git.actionMenu.commitDialog.error.requestFailed": "Commit failed: {error}",
   "git.actionMenu.commitDialog.error.pushAfterCommitFailed": "Committed, but push failed: {error}",
   "git.actionMenu.commitDialog.toast.success": "Committed the current changes",
@@ -4046,12 +4048,14 @@ const enUS: Record<string, string> = {
     "Describe what you want, e.g. be concise, test-first, verify changes proactively…",
   "settings.agentPrompt.ai.generate": "Generate with AI",
   "settings.agentPrompt.ai.revise": "Revise with instruction",
-  "settings.agentPrompt.ai.pending": "Generating, this may take a minute or two…",
+  "settings.agentPrompt.ai.pending": "Generating — you can stop anytime or keep editing…",
   "settings.agentPrompt.ai.undo": "Undo AI result",
+  "settings.agentPrompt.ai.stop": "Stop",
   "settings.agentPrompt.ai.workspaceRequired": "Open a workspace first to use AI generation.",
   "settings.agentPrompt.ai.instructionRequired": "Enter an instruction first.",
-  "settings.agentPrompt.ai.modelMissing":
-    "No default model configured. Pick one in model settings.",
+  "settings.agentPrompt.ai.modelBound": "Model: {model}",
+  "settings.agentPrompt.ai.modelUnbound":
+    "No model bound for this feature yet. Bind \"System prompt AI generation\" under Settings → Model settings → Feature models.",
   "settings.agentPrompt.ai.emptyOutput":
     "AI returned no usable content. Adjust the instruction and retry.",
   "settings.personalization.title": "Personalization",
@@ -5714,6 +5718,24 @@ const enUS: Record<string, string> = {
     "Built-in Z.ai and BigModel providers with OAuth-assisted configuration.",
   "settings.modelProvider.presetEmpty": "Not synced yet. Complete OAuth login first.",
   "settings.modelProvider.customTitle": "Custom providers",
+  "settings.modelProvider.featureModels.groupTitle": "Feature models",
+  "settings.modelProvider.featureModels.navLabel": "Feature models",
+  "settings.modelProvider.featureModels.description":
+    "Bind a model per background feature: an unbound feature stays unavailable; there is no global default model. Pick the main-chat model from the composer model menu.",
+  "settings.modelProvider.featureModels.gitCommitMessage": "Git commit message generation",
+  "settings.modelProvider.featureModels.gitCommitMessage.description":
+    "Model used by the \"AI generate\" action in the commit dialog.",
+  "settings.modelProvider.featureModels.agentPromptDraft": "System prompt AI generation",
+  "settings.modelProvider.featureModels.agentPromptDraft.description":
+    "Model used by AI generate/revise in the prompt profile editor.",
+  "settings.modelProvider.featureModels.appControlSession": "Extension sessions",
+  "settings.modelProvider.featureModels.appControlSession.description":
+    "Model used when an extension creates a session via app-control without an explicit model.",
+  "settings.modelProvider.featureModels.unbound": "Not bound",
+  "settings.modelProvider.featureModels.selectModel": "Select a model",
+  "settings.modelProvider.featureModels.clearBinding": "Clear binding",
+  "settings.modelProvider.featureModels.saveFailed": "Failed to save the feature model binding. Retry.",
+  "settings.modelProvider.featureModels.loadFailed": "Failed to load the model catalog. Refresh and retry.",
   "settings.modelProvider.refresh": "Refresh",
   "settings.modelProvider.reorderProvider": "Drag to reorder provider",
   "settings.modelProvider.reorderModel": "Drag to reorder model",
@@ -8024,6 +8046,7 @@ const enUS: Record<string, string> = {
   "chat.error.feedback": "Report issue",
   "chat.error.feedbackOpened": "Feedback opened with the error context attached",
   "chat.error.noAvailableModel": "No model available. Upgrade or set a custom model.",
+  "chat.error.selectModelFirst": "Pick a model in the toolbar above before sending.",
   "chat.error.remoteNoAvailableModel":
     "This remote device has no available model yet. Configure models on this computer first; they will sync to the remote device automatically after you save.",
   "chat.error.sendFailed": "Failed to send. Try again later.",

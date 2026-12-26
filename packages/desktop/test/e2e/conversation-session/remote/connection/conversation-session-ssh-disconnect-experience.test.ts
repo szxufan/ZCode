@@ -76,6 +76,35 @@ describe(`${CASE_MARKER}: 断线会话与原地重连`, () => {
         DRAFT,
       ),
     ).toBe(true);
+    // 断线只封锁发送：草稿必须保持可编辑（contenteditable=true，Electron 右键编辑菜单才可用）
+    // 且可选中复制；发送按钮仍禁用。原实现把断线并进编辑器 disabled，草稿无法复制。
+    expect(
+      await browser.execute((draft) => {
+        const editable = Array.from(
+          document.querySelectorAll<HTMLElement>("#v4-composer-input[contenteditable]"),
+        ).find((input) => input.textContent?.includes(draft));
+        return editable?.getAttribute("contenteditable") ?? null;
+      }, DRAFT),
+    ).toBe("true");
+    const copySucceeded = await browser.execute((draft) => {
+      const editable = Array.from(
+        document.querySelectorAll<HTMLElement>("#v4-composer-input[contenteditable]"),
+      ).find((input) => input.textContent?.includes(draft));
+      if (!editable) return false;
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(editable);
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      const copied = document.execCommand("copy");
+      selection?.removeAllRanges();
+      return copied;
+    }, DRAFT);
+    expect(copySucceeded).toBe(true);
+    expect(
+      await browser.electron.execute((electron) => electron.clipboard.readText()),
+    ).toContain(DRAFT);
+    expect(await $('[data-testid="v4-composer-send"]').getAttribute("disabled")).toBe("true");
     const artifactDir = resolve(process.env.ZCODE_E2E_ARTIFACT_DIR ?? ".e2e-artifacts/rdux08");
     await mkdir(artifactDir, { recursive: true });
     const originalSize = await browser.electron.execute((electron) =>

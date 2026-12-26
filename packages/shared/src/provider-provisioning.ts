@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { modelSelectionSchema } from "./model-selection.js";
+import { featureModelSelectionsSchema, modelSelectionSchema } from "./model-selection.js";
 import { providerFamilyConnectionSelectionSettingsSchema } from "./provider-family-connection-selection.js";
 
 const nonEmptyString = z.string().trim().min(1);
@@ -42,6 +42,10 @@ export const providerProvisioningPersonalConfigSchema = z
       })
       .strict(),
     providerOrder: z.array(nonEmptyString).optional(),
+    // 按功能绑定的模型（v2 Personal Config 字段；全局默认已移除，
+    // 见 docs/specs/per-feature-model-binding.md）。
+    featureModelSelections: featureModelSelectionsSchema.optional(),
+    // 兼容旧 Source（Personal Config v1）信封；Target 按当前 codec 规范化并丢弃该字段。
     defaultModelSelection: modelSelectionSchema.optional(),
   })
   .strict();

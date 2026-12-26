@@ -26,7 +26,7 @@ import {
   type ProviderConfigResolution,
   type RegistryModelConfigObject,
 } from "./resolver.js";
-import { resolveInitialModelSelection } from "./model-selection-config.js";
+import { EMPTY_FEATURE_SELECTIONS, type FeatureModelSelections } from "@zcode/shared/model-selection";
 import {
   resolveEffectiveModelSelection,
   type EffectiveModelSelectionResult,
@@ -239,7 +239,12 @@ export interface ModelSelectionViewInput {
 export interface ModelSelectionView extends Partial<EffectiveModelSelectionResult> {
   readonly revision: number;
   readonly providers: readonly ModelSelectionProviderView[];
-  readonly preferredSelection?: ModelSelection;
+  /**
+   * 按功能绑定的模型（规格：docs/specs/per-feature-model-binding.md）。
+   * 纯 Facade 无文件访问，恒为空表；由服务层（createModelSelectionService）注入
+   * Personal Config 的真值，并在文件变更时经 onDidChange 重发 View。
+   */
+  readonly featureSelections: FeatureModelSelections;
 }
 
 export class ProviderSettingsFacade {
@@ -629,11 +634,7 @@ export class ModelSelectionFacade {
     this.#resolveLegacyReasoningLevel = resolveLegacyReasoningLevel;
   }
 
-  getView(
-    configuredDefault?: ModelSelection,
-    revision?: number,
-    input?: ModelSelectionViewInput,
-  ): ModelSelectionView {
+  getView(revision?: number, input?: ModelSelectionViewInput): ModelSelectionView {
     // 账号事实与候选从同一已应用快照读取；不把最新 Settings 配给旧 Registry。
     const snapshot = input ? requireSnapshot(this.#source) : this.#source.getSnapshot();
     const registry = snapshot?.registry ?? this.#source.getView();
@@ -641,20 +642,6 @@ export class ModelSelectionFacade {
       snapshot && this.#resolveLegacyReasoningLevel
         ? (selection: ModelSelection) => this.#resolveLegacyReasoningLevel!(snapshot, selection)
         : undefined;
-    // 默认偏好只归一化档位，不借此改写账号身份或保存配置。
-    const normalizedDefault =
-      configuredDefault && resolveLegacyReasoningLevel
-        ? (resolveEffectiveModelSelection({
-            selection: configuredDefault,
-            registry,
-            classifyProvider: () => "ordinary",
-            resolveLegacyReasoningLevel,
-          }).effectiveSelection ?? undefined)
-        : configuredDefault;
-    const initial = resolveInitialModelSelection({
-      registry,
-      configuredDefault: normalizedDefault,
-    });
     return Object.freeze({
       revision: revision ?? registry.revision,
       providers: Object.freeze(
@@ -662,7 +649,7 @@ export class ModelSelectionFacade {
           .filter((provider) => provider.config.visibility !== "hidden")
           .map(projectModelSelectionProviderView),
       ),
-      ...(initial.source === "none" ? {} : { preferredSelection: initial.selection }),
+      featureSelections: EMPTY_FEATURE_SELECTIONS,
       ...(input
         ? resolveEffectiveModelSelection({
             selection: input.selection,

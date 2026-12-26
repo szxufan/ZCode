@@ -15,7 +15,6 @@ import {
   E2E_PLAN_TURBO_MODEL,
   restartIntoWorkspace,
   restartIntoWorkspacePreservingProfile,
-  seedTurboAgentStartupModel,
   seedBigModelOAuthCredential,
   seedBigModelConnectionSelection,
   seedGlobalAgentReasoningLevel,
@@ -217,7 +216,6 @@ async function selectTurboBeforeRestart(thoughtLevel: "disabled" | "enabled") {
   // 用户真实切换会同步写 Agent 的全局 reasoningLevel；E2E 的动态 provider
   // session store 不保证跨 Agent 进程保留这条副作用，因此在 schema ready 后补齐状态。
   await seedGlobalAgentReasoningLevel(thoughtLevel);
-  await seedTurboAgentStartupModel(E2E_BIGMODEL_PLAN_PROVIDER_ID, E2E_PLAN_TURBO_MODEL);
 }
 
 async function selectTurboDraft(thoughtLevel: "disabled" | "enabled") {

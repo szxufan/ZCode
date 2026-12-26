@@ -33,7 +33,7 @@ export function getSortableProviderId(
   item: ModelProviderNavItem,
   reorderableProviderIds?: ReadonlySet<string>,
 ): string | null {
-  if (item.provider) {
+  if (item.type === "custom") {
     return !reorderableProviderIds || reorderableProviderIds.has(item.provider.providerId)
       ? item.provider.providerId
       : null;
@@ -94,7 +94,7 @@ function ModelProviderNavigationButton({
         <span className="flex min-w-0 flex-1 items-center gap-1.5 max-md:sr-only">
           <span className="min-w-0 truncate">{label}</span>
         </span>
-        <ProviderStatusIndicator provider={item.provider} />
+        {item.type === "custom" ? <ProviderStatusIndicator provider={item.provider} /> : null}
       </button>
     </ControlHintTooltip>
   );
@@ -170,7 +170,7 @@ function SortableModelProviderNavigationButton({
         <span className="flex min-w-0 flex-1 items-center gap-1.5 max-md:sr-only">
           <span className="min-w-0 truncate">{label}</span>
         </span>
-        <ProviderStatusIndicator provider={item.provider} />
+        {item.type === "custom" ? <ProviderStatusIndicator provider={item.provider} /> : null}
       </div>
     </ControlHintTooltip>
   );

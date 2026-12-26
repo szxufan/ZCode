@@ -129,7 +129,6 @@ interface CreateSessionFacadeDeps {
   closeSkillCatalog?: () => void;
   configResult: ConfigResult;
   getConfiguredMcpServers(): Record<string, McpServerConfig>;
-  configuredDefaultModelSelection?: ModelSelection;
   executionPort: ExecutionPort;
   localSettingStore?: LocalSettingStorePort;
   logger: Logger;
@@ -659,12 +658,9 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
       // 更新/保存，非法档位不能留下已换模型的半次修改。旧字符串入口保留只改身份语义。
       const registrySelection =
         typeof modelId === "string"
-          ? resolveRegistryOwnedSelection(
-              deps.providerRegistry,
-              modelId,
-              deps.configuredDefaultModelSelection,
-              { allowMissingReasoning: true },
-            )
+          ? resolveRegistryOwnedSelection(deps.providerRegistry, modelId, {
+              allowMissingReasoning: true,
+            })
           : resolveRegistryOwnedModelSelection(deps.providerRegistry, modelId);
       if (!registrySelection) {
         throw new Error(`Provider Registry 中不存在 Model: ${modelId}`);

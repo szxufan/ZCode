@@ -17,7 +17,7 @@ import {
   resolveProviderTemplateName,
 } from "./config/index.js";
 import { resolveOwnedOrder } from "./owned-order.js";
-import type { ModelSelection } from "@zcode/shared/model-selection";
+import type { FeatureModelSelections } from "@zcode/shared/model-selection";
 import type { ProviderConfigSnapshot, ProviderSource } from "./sources.js";
 
 export interface ProviderConfigLayerSnapshot {
@@ -28,7 +28,8 @@ export interface ProviderConfigLayerSnapshot {
   readonly forkTemplateIds?: readonly string[];
   readonly models: ModelConfigRules;
   readonly providerOrder?: readonly ProviderId[];
-  readonly defaultModelSelection?: ModelSelection;
+  /** 按功能绑定的模型（规格：docs/specs/per-feature-model-binding.md）。 */
+  readonly featureModelSelections?: FeatureModelSelections;
 }
 
 export interface ProviderConfigLayerUpdate {
@@ -36,7 +37,7 @@ export interface ProviderConfigLayerUpdate {
   readonly providerTemplates?: ProviderTemplateMap;
   readonly models: ModelConfigRules;
   readonly providerOrder?: readonly ProviderId[];
-  readonly defaultModelSelection?: ModelSelection;
+  readonly featureModelSelections?: FeatureModelSelections;
 }
 
 export interface PersonalProviderConfigRepository extends ProviderSource<ProviderConfigLayerSnapshot> {
@@ -140,7 +141,7 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
   /** 仅供版本迁移或事实源 cutover 原子替换完整 Personal Overlay。 */
   replacePersonalConfig(config: ProviderConfigLayerUpdate): Promise<ProviderConfigLayerSnapshot> {
     this.#assertNotDisposed();
-    // 全量导入/分发与字段编辑不同；新信封未带默认选择时必须清除，不能继承接收端旧值。
+    // 全量导入/分发与字段编辑不同；新信封未带功能模型绑定时必须清除，不能继承接收端旧值。
     return this.#personalRepository.update(() => config);
   }
 
@@ -628,8 +629,8 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
   ): Promise<ProviderConfigLayerSnapshot> {
     this.#assertNotDisposed();
     return this.#personalRepository.update((current) => ({
-      // Provider/Model/排序只修改自己的成员，不能因共用文件清掉默认选择。
-      defaultModelSelection: current.defaultModelSelection,
+      // Provider/Model/排序只修改自己的成员，不能因共用文件清掉功能绑定。
+      featureModelSelections: current.featureModelSelections,
       ...transform(current),
     }));
   }

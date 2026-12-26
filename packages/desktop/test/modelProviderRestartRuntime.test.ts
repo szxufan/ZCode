@@ -1,7 +1,5 @@
-import { mkdtemp, readFile, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ZCODE_AGENT_PROVIDER } from "@zcode/shared";
 
 describe("model provider restart runtime", () => {
   afterEach(() => {
@@ -121,27 +119,19 @@ describe("model provider restart runtime", () => {
     expect(await readLastSelectedAgentConfig()).toBeNull();
   });
 
-  it("通过正式 Model Selection Config 设置冷启动默认模型", async () => {
-    const homeDir = await mkdtemp(join(tmpdir(), "zcode-restart-selection-"));
-    vi.stubEnv("ZCODE_E2E_HOME_DIR", homeDir);
+  it("通过当前项目 Composer Recent 设置冷启动模型", async () => {
+    const { values, recentKey } = await installStorage({
+      'zcode-composer-recent:v2:["desktop","local","project-a"]': JSON.stringify({ mode: "yolo" }),
+    });
     const { seedTurboAgentStartupModel } =
       await import("./e2e/helpers/model-provider-restart-runtime.js");
 
     await seedTurboAgentStartupModel("provider-a", "model-a");
 
-    expect(
-      JSON.parse(await readFile(join(homeDir, ".zcode", "v2", "provider_config.json"), "utf-8")),
-    ).toEqual({
-      schemaVersion: 1,
-      config: {
-        providerOrder: [],
-        providerConfigRules: { providerRules: [] },
-        modelConfigRules: { providerModelRules: [], manualProviderModelRules: [] },
-        defaultModelSelection: { providerId: "provider-a", modelId: "model-a" },
-      },
+    expect(JSON.parse(values[recentKey]!)).toMatchObject({
+      mode: "yolo",
+      modelSelection: { providerId: "provider-a", modelId: "model-a" },
     });
-    await expect(
-      stat(join(homeDir, "ZCodeProject", ".zcode", "config.json")),
-    ).rejects.toMatchObject({ code: "ENOENT" });
+    expect(values["zcode-last-agent-provider"]).toBe(ZCODE_AGENT_PROVIDER);
   });
 });

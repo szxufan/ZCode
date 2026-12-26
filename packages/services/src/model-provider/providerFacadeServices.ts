@@ -1,6 +1,8 @@
 import type { Event } from "@zcode/rpc";
 import { ServiceChannels } from "@zcode/shared";
+import type { FeatureModelSelections, ModelFeatureId } from "@zcode/shared/model-selection";
 import {
+  EMPTY_FEATURE_SELECTIONS,
   type ModelConfigObject,
   type ModelId,
   type ModelSelection,
@@ -108,10 +110,23 @@ export type ProviderSettingsConnectivityTester = (
 export interface IModelSelectionService {
   readonly onDidChange: Event<ModelSelectionView>;
   getView(input?: ModelSelectionViewInput): Promise<ModelSelectionView>;
+  /**
+   * 写入/清除单个功能的模型绑定（规格：docs/specs/per-feature-model-binding.md）。
+   * 唯一写入路径；未装配 featureSelectionsSource 的 Environment 调用即报错。
+   */
+  setFeatureSelection(
+    featureId: ModelFeatureId,
+    selection: ModelSelection | null,
+  ): Promise<void>;
 }
 
-export interface ModelSelectionConfiguredDefaultSource {
-  read(): Promise<ModelSelection | undefined>;
+/** 功能绑定的文件源端口；由 provider-node 的 Repository 实现。 */
+export interface ModelSelectionFeatureSelectionsSource {
+  readFeatureSelections(): Promise<FeatureModelSelections>;
+  saveFeatureSelection(
+    featureId: ModelFeatureId,
+    selection: ModelSelection | null,
+  ): Promise<void>;
   onDidChange?(listener: () => void): () => void;
 }
 
@@ -262,7 +277,7 @@ export function createProviderSettingsService(
 export function createModelSelectionService(
   facade: ModelSelectionFacade,
   ensureReady: () => Promise<void> = async () => {},
-  configuredDefaultSource?: ModelSelectionConfiguredDefaultSource,
+  featureSelectionsSource?: ModelSelectionFeatureSelectionsSource,
 ): IModelSelectionService & { dispose(): void } {
   const log = createServiceLogger("model-selection");
   let revision = 0;
@@ -271,11 +286,15 @@ export function createModelSelectionService(
   const getView = async (input?: ModelSelectionViewInput): Promise<ModelSelectionView> => {
     await ensureReady();
     if (disposed) throw new Error("ModelSelectionService 已 dispose");
-    const configuredDefault = await configuredDefaultSource?.read();
+    const featureSelections = await featureSelectionsSource?.readFeatureSelections();
     if (disposed) throw new Error("ModelSelectionService 已 dispose");
-    const base = facade.getView(configuredDefault);
+    const base = facade.getView();
     if (revision < base.revision) revision = base.revision;
-    return facade.getView(configuredDefault, revision, input);
+    // 纯 Facade 恒输出空 featureSelections；文件真值只在这一处注入 View。
+    return Object.freeze({
+      ...facade.getView(revision, input),
+      featureSelections: Object.freeze({ ...(featureSelections ?? EMPTY_FEATURE_SELECTIONS) }),
+    });
   };
   const emit = (): void => {
     if (disposed) return;
@@ -295,7 +314,7 @@ export function createModelSelectionService(
     );
   };
   const disposeFacade = facade.onDidChange(emit);
-  const disposeConfiguredDefault = configuredDefaultSource?.onDidChange?.(emit);
+  const disposeFeatureSelections = featureSelectionsSource?.onDidChange?.(emit);
 
   return {
     onDidChange: (listener) => {
@@ -303,11 +322,19 @@ export function createModelSelectionService(
       return { dispose: () => listeners.delete(listener) };
     },
     getView,
+    setFeatureSelection: async (featureId, selection) => {
+      await ensureReady();
+      if (disposed) throw new Error("ModelSelectionService 已 dispose");
+      if (!featureSelectionsSource) {
+        throw new Error("当前 Environment 未装配功能模型绑定存储");
+      }
+      await featureSelectionsSource.saveFeatureSelection(featureId, selection);
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
       disposeFacade();
-      disposeConfiguredDefault?.();
+      disposeFeatureSelections?.();
       listeners.clear();
     },
   };

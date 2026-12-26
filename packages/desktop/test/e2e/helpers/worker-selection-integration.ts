@@ -97,7 +97,7 @@ export async function createWorkerSelectionIntegration(
   await selectAccount(individual);
   const facade = createNodeModelSelectionFacade(runtime.registryService);
   const modelSelectionService = {
-    getView: async (input?: ModelSelectionViewInput) => facade.getView(undefined, undefined, input),
+    getView: async (input?: ModelSelectionViewInput) => facade.getView(undefined, input),
     onDidChange: (listener: Parameters<typeof facade.onDidChange>[0]) => ({
       dispose: facade.onDidChange(listener),
     }),

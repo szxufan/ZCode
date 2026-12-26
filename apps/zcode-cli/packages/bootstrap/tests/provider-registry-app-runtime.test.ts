@@ -47,16 +47,17 @@ describe("ZCode App Provider Registry runtime", () => {
         options: { reasoningLevel: "low" },
       };
       const app = await createZCodeApp({
-        configuredDefaultModelSelection: previous,
-        readSubagentRuntimeConfig: async () => ({ kind: "built-in-fallback" }),
-        env: {},
-        modelAdapter: fakeModelAdapter(),
-        providerRegistry: registry,
+        // 全局默认已移除（per-feature-model-binding）：初始模型经显式 runtimeConfig 提交。
         runtimeConfig: {
           mcp: { enabled: false },
           workingDirectory: process.cwd(),
           storage: { dir: storageDir },
+          modelSelection: previous,
         },
+        readSubagentRuntimeConfig: async () => ({ kind: "built-in-fallback" }),
+        env: {},
+        modelAdapter: fakeModelAdapter(),
+        providerRegistry: registry,
         sessionStore,
         skipUserConfig: true,
       });
@@ -134,12 +135,17 @@ describe("ZCode App Provider Registry runtime", () => {
     } as const;
 
     const execution = vi.spyOn(executionAdapters, "createNodeExecutionAdapter");
+    // 全局默认已移除（docs/specs/per-feature-model-binding.md）：显式 runtimeConfig
+    // 是唯一的会话初始模型来源；不传保持未绑定。
     const configured = await createZCodeApp({
       ...common,
-      configuredDefaultModelSelection: {
-        providerId: "provider-a",
-        modelId: "model-b",
-        options: { reasoningLevel: "low" },
+      runtimeConfig: {
+        ...common.runtimeConfig,
+        modelSelection: {
+          providerId: "provider-a",
+          modelId: "model-b",
+          options: { reasoningLevel: "low" },
+        },
       },
     });
     expect(execution).toHaveBeenCalledWith(
@@ -151,13 +157,10 @@ describe("ZCode App Provider Registry runtime", () => {
     await configured.close?.();
 
     const unbound = await createZCodeApp(common);
-    // Todo 88：这是全新 Session 初始化，不是历史失效选择恢复，允许正式初始推荐。
-    expect(unbound.getModel()).toBe("provider-a/model-a");
-    expect(unbound.runtime.getSessionModelSelection()).toMatchObject({
-      providerId: "provider-a",
-      modelId: "model-a",
-      options: { reasoningLevel: "disabled" },
-    });
+    // 新会话不再有 Registry 首项隐式推荐：未显式传选择保持未绑定，
+    // 执行期由 admission/ModelFactory 报 "Select a model before continuing"。
+    expect(unbound.getModel()).toBe("");
+    expect(unbound.runtime.getSessionModelSelection()).toBeUndefined();
     await unbound.close?.();
     sessionStore.close();
   });

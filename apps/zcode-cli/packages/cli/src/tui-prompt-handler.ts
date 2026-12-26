@@ -146,7 +146,6 @@ export function createTuiSubmitPrompt(
     if (closeHandlerPromise) throw new Error("TUI prompt handler is closed");
     const {
       appEnv,
-      configuredDefaultModelSelection,
       createAppFactory,
       providerRegistryRuntime,
       sessionId,
@@ -169,7 +168,6 @@ export function createTuiSubmitPrompt(
         projectConfigPath: deps.projectConfigPath,
         ...(providerEndpointRoutingPort ? { providerEndpointRoutingPort } : {}),
         providerRegistry: providerRegistryRuntime.runtime.registryService,
-        configuredDefaultModelSelection,
         ...(providerRegistryRuntime.providerRuntimeHeadersPort
           ? {
               providerRuntimeHeadersPort: providerRegistryRuntime.providerRuntimeHeadersPort,
@@ -298,13 +296,6 @@ export function createTuiSubmitPrompt(
       await app?.recordInputHistory?.(input, kind);
     },
     resumeApp,
-    saveDefaultModelSelection: async (selection) => {
-      const runtime = await processRuntime.providerRegistryRuntimePromise;
-      if (!runtime?.modelSelectionConfigRepository) {
-        throw new Error("Default model configuration storage is unavailable.");
-      }
-      await runtime.modelSelectionConfigRepository.saveConfiguredDefault(selection);
-    },
     logout: () => logoutForTui(deps),
     setLocale: async (locale) => {
       if (app?.setLocale) {

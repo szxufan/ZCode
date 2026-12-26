@@ -5,7 +5,7 @@
 当前源码把模型配置和运行配置分开管理：
 
 ```text
-个人 provider、模型选择 → ~/.zcode/v2/provider_config.json
+个人 provider、功能模型绑定 → ~/.zcode/v2/provider_config.json
 运行、权限、MCP、Hook、插件 → ~/.zcode/cli/config.json
 项目运行设置 → <project>/zcode.json、<project>/.zcode/config.json
 账号登录凭据 → 凭据存储，不作为普通模型配置公开
@@ -21,7 +21,7 @@
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "config": {
     "providerConfigRules": {
       "providerRules": [
@@ -44,9 +44,12 @@
       "providerModelRules": [],
       "manualProviderModelRules": []
     },
-    "defaultModelSelection": {
-      "providerId": "example",
-      "modelId": "example-model"
+    "featureModelSelections": {
+      "git-commit-message": {
+        "providerId": "example",
+        "modelId": "example-model",
+        "options": { "reasoningLevel": "high" }
+      }
     }
   }
 }
@@ -56,7 +59,7 @@
 
 自定义 API Key 可以由启动器从受控凭据来源写入临时配置。该文件含明文 Key，应限制文件权限，不提交到 Git，不放入评测结果归档。配置读取不承诺对 `apiKey` 字符串做 `${ENV}` 替换。
 
-`providerModelRules` 用于模型规则覆盖；`manualProviderModelRules` 用于完整手动模型定义，同一 provider/model 不能同时出现在两者。精确 schema 见 [provider 文件编解码](../../../../packages/provider-node/src/provider-config-file-codec.ts)及[模型规则](../../../../packages/provider/src/config/rule-data-schema.ts)。默认模型选择的 `options` 可保存模型支持的选项，不能填写该模型不支持的 reasoning 档位。
+`providerModelRules` 用于模型规则覆盖；`manualProviderModelRules` 用于完整手动模型定义，同一 provider/model 不能同时出现在两者。精确 schema 见 [provider 文件编解码](../../../../packages/provider-node/src/provider-config-file-codec.ts)及[模型规则](../../../../packages/provider/src/config/rule-data-schema.ts)。`featureModelSelections` 按功能（`git-commit-message`、`agent-prompt-draft`、`app-control-session`）保存模型绑定；全局默认模型已移除，主会话模型在客户端显式选择。绑定的 `options` 可保存模型支持的选项，不能填写该模型不支持的 reasoning 档位。
 
 ## 从旧配置迁移
 

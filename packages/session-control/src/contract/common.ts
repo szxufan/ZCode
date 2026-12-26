@@ -281,7 +281,7 @@ export const promptSchema = z
   .refine((value) => value.trim().length > 0, "Prompt must not be blank");
 export const titleSchema = z.string().trim().min(1).max(1024);
 export const modelSchema = identifierSchema.describe(
-  "A model id from ListModels, either `modelId` or `providerId/modelId`. It must match exactly one configured model. Omit it to use the configured default.",
+  "A model id from ListModels, either `modelId` or `providerId/modelId`. It must match exactly one configured model. Omit it to use the model bound for extension sessions in model settings (feature model bindings); with no binding the call is rejected.",
 );
 /** fork 的稳定边界（规格 0.14）：来源是 ReadSession(view=messages) 的 messages[].id，名字不同。 */
 export const atMessageSchema = identifierSchema.describe(

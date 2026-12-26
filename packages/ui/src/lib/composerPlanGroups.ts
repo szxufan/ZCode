@@ -1,5 +1,6 @@
 import type { ModelSelectionView, ProviderSettingsView } from "@zcode/services";
 import {
+  EMPTY_FEATURE_SELECTIONS,
   resolveModelProviderFamilySpecByProviderId,
   type ProviderFamilyDomain,
   type ProviderFamilyConnectionSelection,
@@ -90,6 +91,7 @@ export function buildComposerPlanGroups(
       {
         revision: 0,
         providers: missing,
+        featureSelections: EMPTY_FEATURE_SELECTIONS,
       } as ModelSelectionView,
       labels,
     ),

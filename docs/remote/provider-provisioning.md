@@ -9,7 +9,7 @@
 
 ## 目标
 
-在 Remote Environment 上线，以及本地模型配置、默认模型、账号状态或允许同步的凭据成功
+在 Remote Environment 上线，以及本地模型配置、功能模型绑定、账号状态或允许同步的凭据成功
 保存后，把 Local Environment 的最新完整快照自动复制到每个在线 Remote Environment。此
 v0 能力不提供远程配置管理 UI；本地 Environment 是编辑权威，远端只保存可丢弃的执行镜像。
 
@@ -63,7 +63,7 @@ Desktop 对 SSH/WSL/Docker 按需启动显式传入 `--prepare-credentials`，�
 
 - 某个 Remote Environment 从零个在线连接变为至少一个在线连接；
 - Personal Provider Config 保存成功；
-- Configured Default 保存或清除成功；
+- 功能模型绑定保存或清除成功；
 - Provisioning Envelope 允许的账号窄设置保存成功；
 - allowlist credential 保存或删除成功。
 
@@ -154,18 +154,16 @@ allowlist 凭据的读取；allowlist 条目本身仍必须是字符串且能够
 
 同步仍然是完整 Personal Layer 的原子替换，不静默丢弃或部分覆盖 Provider；无效 Provider
 保留在目标 Personal Config 中，并通过目标 Environment 的 Provider Settings 完整性问题呈现。
-Configured Default 是新会话的初始偏好，不是配置复制的成功条件。同步必须原样保留它；
-Provider/Model 不存在、reasoning 缺失或失效时，由目标 Host 现有的
-`resolveInitialModelSelection` 选择可用的 Registry 推荐。没有可用模型时保持无推荐，不能伪造
-可执行模型。不得为此回滚已完整写入的配置，也不得清除、改写持久化默认或已有会话的选择。
+功能模型绑定随完整 Personal Layer 原子替换并原样保留，不是配置复制的成功条件。
+绑定指向的 Provider/Model 不存在、reasoning 缺失或失效时，由消费方按绑定不可用拒绝并引导重选；
+同步不得为此回滚已完整写入的配置，也不得清除或改写绑定与已有会话的选择。
 
 ```text
-原行为：完整写入 → 校验默认偏好失败 → 整体回滚 → 拒绝工作区连接
-现行为：完整写入 → 刷新成功 → 开放工作区 → Host 解析默认偏好或 Registry 推荐
+完整写入 → 刷新成功 → 开放工作区 → 消费方按功能模型绑定可用性解析
 实际 IO / 刷新失败 → 原事务回滚 → 拒绝首次连接
 ```
 
-此调整只改变 Provisioning 对默认偏好的处理；Target 仍拥有事务和 Registry，Main 仍只调度。
+此调整只改变 Provisioning 对功能模型绑定的处理；Target 仍拥有事务和 Registry，Main 仍只调度。
 不增加重试、超时放行或第二份状态。Desktop `desktop-continuous` 和手机
 `web-remote-replayable` 继续通过同一个已就绪 Host 的可信 attachment 访问服务，stream、
 snapshot、queue、owner/lease 和 `workspaceIdentity` 边界不变。
@@ -179,10 +177,10 @@ snapshot、queue、owner/lease 和 `workspaceIdentity` 边界不变。
 - `providers`；
 - `modelConfigRules`；
 - `providerOrder`；
-- `model-selection.json` 中的 Configured Default。
+- `featureModelSelections`（按功能绑定的模型）。
 
 不复制 ZCode Built-in Provider/Model Release。远端继续使用自己的 Built-in Release；两端
-候选集差异可能使默认偏好不可用，按上面的 Host 推荐规则处理，不把它当成配置复制失败。
+候选集差异可能使某个功能绑定不可用，消费方按绑定失效提示重选，不把它当成配置复制失败。
 
 ### 账号连接状态
 
@@ -229,7 +227,7 @@ Provisioning Envelope 包含：
 - `syncId`；
 - source config/model/settings revision（仅用于 Source 读取一致性校验）；
 - 目标端不做跨 Environment 的冲突 revision 判断；
-- Personal Layer、Configured Default、账号窄设置和 allowlist 凭据。
+- Personal Layer、功能模型绑定、账号窄设置和 allowlist 凭据。
 
 目标端先校验整个 Envelope，再按以下顺序写入：
 

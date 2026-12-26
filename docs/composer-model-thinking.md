@@ -234,7 +234,7 @@ ModelSelectionView（支持的模型与档位）
 
 ## 调档期间的焦点
 
-真实 Desktop E2E 观察到调档或切模型后 Host View 会短暂进入 loading，旧实现将目录一起清空，导致菜单高度闪烁。原生 `disabled` 会将焦点从 range 移回菜单，后续方向键不再调整档位。合并菜单使用 `aria-disabled` 和事件门禁暂停交互，保留同一 range 节点与焦点；Hook 在同一 Host 的输入重读期间只保留 revision/providers 目录展示，不保留 effectiveSelection、preferredSelection 等旧解析结果；Toolbar 读取该目录，当前选择仍来自 Composer 草稿，提交仍要求 ready。快速切换继续沿用 generation/requestId 防迟到覆盖。Host 切换、禁用或不可用时立即丢弃旧目录，不改变桌面 continuous 或手机 replayable 边界；不用超时恢复焦点。新目录返回后原位更新。未选档位时，首格位置不代表用户已选，只有明确的 change／键盘释放／指针释放才提交。
+真实 Desktop E2E 观察到调档或切模型后 Host View 会短暂进入 loading，旧实现将目录一起清空，导致菜单高度闪烁。原生 `disabled` 会将焦点从 range 移回菜单，后续方向键不再调整档位。合并菜单使用 `aria-disabled` 和事件门禁暂停交互，保留同一 range 节点与焦点；Hook 在同一 Host 的输入重读期间只保留 revision/providers 目录展示，不保留 effectiveSelection 等旧解析结果；Toolbar 读取该目录，当前选择仍来自 Composer 草稿，提交仍要求 ready。快速切换继续沿用 generation/requestId 防迟到覆盖。Host 切换、禁用或不可用时立即丢弃旧目录，不改变桌面 continuous 或手机 replayable 边界；不用超时恢复焦点。新目录返回后原位更新。未选档位时，首格位置不代表用户已选，只有明确的 change／键盘释放／指针释放才提交。
 
 该规则同时覆盖 Provider 切换。有保留目录的重读不禁用菜单入口，避免按钮透明度闪动；首次加载、错误、不可用与运行锁定仍沿用原门禁。回归测试监测真实 DOM，要求调档、模型和 Provider 切换期间模型列表无空帧，入口无瞬间禁用，并覆盖跨 Host 清理和快速切换的迟到回包。
 

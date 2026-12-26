@@ -32,7 +32,6 @@ import { parseModelPickerValue } from "@/lib/zcodeSessionProjection.js";
 import {
   isSameModelSelection,
   replaceComposerRecentModelSelection,
-  resolveDraftInitialModelSelection,
 } from "@/lib/composerRecent.js";
 import { initializeNewTaskDraft } from "@/v4/composer/newTaskDraft.js";
 import { useComposerClientNamespace, useOptionalServices } from "@/hooks/useServices.js";
@@ -371,13 +370,8 @@ export function useDraftConfigControl(params: {
         migration: { source: "recent", base: initialized.recentModelSelection },
       };
   }
-  // 空配置先初始化了权限，旧逻辑便因已有 mode 永久跳过模型初始化。
-  // 仅为无模型原意图的 Root 草稿补齐首次可用选择；不重置正文、权限或 Plan，
-  // 也不替换失效的旧选择、已有 Session 或分享导入的配置。
-  if (sessionId === null && !draft.modelSelection && modelSelectionView) {
-    const selection = resolveDraftInitialModelSelection(modelSelectionView, null).selection;
-    if (selection) draft = { ...draft, modelSelection: selection };
-  }
+  // 新任务草稿无 Recent 时保持未绑定（spec：per-feature-model-binding），由工具栏显式选择，
+  // 不再补齐任何全局默认/目录首项；失效旧选择保留原意图由公共 View 解析。
   // edit scope 的模式/Plan 是本次编辑的提交配置，不能被 Session 快照的首帧初始化覆盖。
   if (sessionId && sessionConfig && currentState.initialization !== "edit") {
     const previous = currentState.observedConfig;

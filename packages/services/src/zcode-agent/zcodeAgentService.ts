@@ -5980,6 +5980,9 @@ export function createZCodeAgentService(
         }),
         querySource: AGENT_PROMPT_DRAFT_QUERY_SOURCE,
         maxOutputTokens: AGENT_PROMPT_DRAFT_MAX_OUTPUT_TOKENS,
+        // 用户停止：透传 signal，generateWorkspaceText 会带 operationId 并在 abort 时
+        // 发送 workspaceCancelGenerateText 控制面取消（spec §6 取消语义）。
+        ...(params.signal ? { signal: params.signal } : {}),
         // 生成正文可能超过协议 client 默认 3 分钟（thinking 模型）；必须透传自身 deadline，
         // 否则默认超时先触发并被误判 stale 杀进程。
         requestTimeoutMs: AGENT_PROMPT_DRAFT_REQUEST_TIMEOUT_MS,

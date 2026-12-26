@@ -151,7 +151,6 @@ import {
 } from "@zcode/shared";
 import {
   seedPersonalProviderConfig,
-  seedPersonalDefaultModelSelection,
   type PersonalProviderConfigSeed,
 } from "./test/e2e/helpers/model-provider-restart-config.js";
 import {
@@ -4208,10 +4207,6 @@ async function seedContextWindowColdResumeModelConfig() {
   };
   await seedPersonalProviderConfig(E2E_APP_PROVIDER_CONFIG_FILE, provider);
   mkdirSync(E2E_APP_CONFIG_DIR, { recursive: true });
-  await seedPersonalDefaultModelSelection(E2E_APP_PROVIDER_CONFIG_FILE, {
-    providerId: CONTEXT_WINDOW_COLD_RESUME_PROVIDER_ID,
-    modelId: CONTEXT_WINDOW_COLD_RESUME_MODEL_ID,
-  });
 }
 
 function isSubagentProviderRegistryColdStartSpec(specs: string[] = []) {
@@ -4800,13 +4795,6 @@ async function seedUpstreamE2EModelConfig(specs: string[] = []) {
   for (const provider of appProviders) {
     await seedPersonalProviderConfig(E2E_APP_PROVIDER_CONFIG_FILE, provider);
   }
-  await seedPersonalDefaultModelSelection(E2E_APP_PROVIDER_CONFIG_FILE, {
-    providerId: e2eProviderPreset.providerId,
-    modelId: e2eProviderPreset.model,
-    // 远端 Provisioning 只接受完整模型选择；默认模型缺少思考档位会使 SSH 首连与
-    // OP10 新建会话退回 Registry 推荐。无思考能力的模型也显式选择 disabled。
-    options: { reasoningLevel: readE2EThoughtLevel() || "disabled" },
-  });
 }
 
 function buildUpstreamE2EAnthropicBaseUrl() {

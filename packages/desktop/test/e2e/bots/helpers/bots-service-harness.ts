@@ -63,7 +63,8 @@ export function createBotModelSelectionView(): ModelSelectionView {
   const modelId = "bot-e2e-model";
   return {
     revision: 1,
-    preferredSelection: { providerId, modelId },
+    // 功能绑定表由服务层注入；测试 View 直接给空表即可满足类型。
+    featureSelections: {},
     providers: [
       {
         providerId,

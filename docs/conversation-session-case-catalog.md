@@ -4814,9 +4814,15 @@ Memory MEM08 埋点补充（2026-09-17）：现有 Desktop Memory 用例同时�
 
 ### RDUX-08 断线体验与原地重连
 
+断线只封锁发送（2026-12-25）：草稿是本地资产，设备未连接时输入框保持可编辑、可选中复制
+（contenteditable 保持 true，Electron 右键编辑菜单可用），发送按钮禁用并显示
+「设备未连接，暂时无法发送」，Enter 与发送请求由提交路径校验 remoteAvailable 拦截。
+原实现把断线并进编辑器 disabled，contenteditable=false 后 Electron 右键在
+isEditable=false 且无选区时不弹菜单，草稿无法复制——据此修正。
+
 | Case              | 前置 / 操作 / 断言                                                                                                                                                       | 证据                                                                                                                                                                                                             |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| RDUX-08-01        | SSH 项目草稿 → 设置设备卡主动断开并返回 → 横幅、占位、草稿可见且不能发送                                                                                                 | `packages/desktop/test/e2e/conversation-session/remote/connection/conversation-session-ssh-disconnect-experience.test.ts`，真实 SSH PASS（`r3-server-rdux08-visual-20260928-04`）；未转正                        |
+| RDUX-08-01        | SSH 项目草稿 → 设置设备卡主动断开并返回 → 横幅、占位、草稿可见、可编辑复制且不能发送                                                                                     | `packages/desktop/test/e2e/conversation-session/remote/connection/conversation-session-ssh-disconnect-experience.test.ts`，真实 SSH PASS（`r3-server-rdux08-visual-20260928-04`）；未转正                        |
 | RDUX-08-02        | 已保存完整凭据 → 项目行重连 → 全过程无向导、恢复同一项目、草稿不自动发送且无排队                                                                                         | 同上，真实 SSH PASS；未转正                                                                                                                                                                                      |
 | RDUX-08-03        | 设置页重连 → 关闭向导并留在设备管理 → 无新增项目、设备保持连接，返回后原草稿保留                                                                                         | 同上，真实 SSH PASS；未转正                                                                                                                                                                                      |
 | RDUX-08-04        | 普通失败查看 / 缺凭据 / 安装 / 升级 / 身份等待 → 连接步骤、日志、保留原目录                                                                                              | `remoteProjectReconnectIntent`、`sshDialogFlow` 单测；SSH 凭据路径沿用 SSH-P0-CONN-06                                                                                                                            |

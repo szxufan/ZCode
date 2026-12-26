@@ -1,6 +1,6 @@
 import type { ConfigResult } from "@zcode/adapters/config";
 import { GEN_UI_OUTPUT_ROOT_ENV } from "@zcode/shared/node";
-import { resolveInitialModelSelection, type ModelSelectionOptions } from "@zcode/provider";
+import { type ModelSelectionOptions } from "@zcode/provider";
 import { resolveBashTimeoutPolicy, type AgentProfile, type AgentRuntimeConfig } from "@zcode/core";
 import type { BuiltInSubagentModelSelectionOverrides, BuiltInSubagentName } from "@zcode/shared";
 import {
@@ -58,13 +58,13 @@ export function resolveAppRuntimeConfig(input: {
   } = input;
   const userInstructions = options.runtimeConfig?.userInstructions ?? { workingDirectory };
   const registrySelection = resolveInitialRegistrySelection(options);
-  // 恢复历史不等于开始执行：失效/缺失选择保持未绑定，不能借 configured default 补齐。
+  // 恢复历史不等于开始执行：失效/缺失选择保持未绑定，不借任何隐式选择补齐
+  // （docs/specs/per-feature-model-binding.md：全局默认与 Registry 首项推荐均已移除）。
   const initialModelSelection = options.resume
     ? registrySelection?.selection
     : (options.runtimeConfig?.modelSelection ?? registrySelection?.selection);
-  // 空白会话先创建、再应用本次 Submission 的选择；强制初始默认模型会
-  // 让未配置 default 的用户在 switch/send 前就创建失败。未绑定 Runtime 可以存在，
-  // 真正执行仍由 admission/ModelFactory 校验完整选择，不能在这里偷偷选择 Registry 首项。
+  // 空白会话先创建、再应用本次 Submission 的选择；未绑定 Runtime 可以存在，
+  // 真正执行仍由 admission/ModelFactory 校验完整选择并报 "Select a model before continuing"。
   const requestedTitleGeneration = options.runtimeConfig?.titleGeneration;
   const requestedTitleModelSelection = requestedTitleGeneration?.modelSelection;
   const titleGeneration =
@@ -217,18 +217,11 @@ function resolveInitialRegistrySelection(
   }
 
   if (options.resume) return undefined;
-  const initial = resolveInitialModelSelection({
-    configuredDefault: options.configuredDefaultModelSelection,
-    registry: registry.getView(),
-  });
-  if (initial.source === "none") return undefined;
-  const resolved = resolveRegistryOwnedModelSelection(registry, initial.selection);
-  return resolved
-    ? {
-        ...resolved,
-        ...(initial.selection.options ? { selectionOptions: initial.selection.options } : {}),
-      }
-    : undefined;
+  // 新会话不再隐式绑定模型（spec：docs/specs/per-feature-model-binding.md）：
+  // configuredDefault 与 Registry 首项推荐都删除，未显式传选择保持未绑定，
+  // 执行由 admission/ModelFactory 报 "Select a model before continuing"，
+  // TUI 侧由 /model 引导，桌面侧由 Composer 提交门禁拦截。
+  return undefined;
 }
 
 function mergeRuntimeHooks(

@@ -26,6 +26,11 @@ export const AGENT_PROMPT_DRAFT_MAX_OUTPUT_TOKENS = 8192;
  */
 export const AGENT_PROMPT_DRAFT_EMPTY_OUTPUT_CODE = "agent-prompt-draft.empty-output";
 export const AGENT_PROMPT_DRAFT_WORKSPACE_REQUIRED_CODE = "agent-prompt-draft.workspace-required";
+/**
+ * 执行时功能绑定缺失（UI 已在未绑定时禁用按钮；此码只覆盖绑定在点击后被移除的竞态）。
+ * 绑定入口：模型设置 → 功能模型（spec：docs/specs/per-feature-model-binding.md）。
+ */
+export const AGENT_PROMPT_DRAFT_MODEL_UNBOUND_CODE = "agent-prompt-draft.model-unbound";
 
 const AGENT_PROMPT_DRAFT_SYSTEM_PROMPT = [
   "你是 ZCode 主 Agent 的系统提示词工程助手。",

@@ -180,7 +180,8 @@ test("picker reference survives composer submission and selects the catalog reas
   });
   assert.deepEqual(submitted, toPromptInput(text, [], option.ref));
   assert.deepEqual(f.writes, [{ ...option.ref, options: { reasoningLevel: "high" } }]);
-  assert.deepEqual(f.defaultWrites, f.writes);
+  // 全局默认模型已移除（docs/specs/per-feature-model-binding.md）：切换只影响当前会话。
+  assert.deepEqual(f.defaultWrites, []);
 });
 
 test("literal model ID wins before parsing a manual reasoning suffix", async () => {
@@ -210,49 +211,44 @@ test("invalid reasoning and removed models fail before changing selection", asyn
   assert.equal(f.defaultWrites.length, 0);
 });
 
-test("effort changes persist the same literal model identity and its new reasoning level", async () => {
+test("effort changes switch reasoning without persisting a default model", async () => {
   const f = fixture({ ...model().ref, options: { reasoningLevel: "high" } });
   const command = createCommandCenter(f.deps);
   const options = { abortSignal: new AbortController().signal };
   await command("/effort list", options);
   assert.equal(f.defaultWrites.length, 0);
   await command("/effort low", options);
-  assert.deepEqual(f.defaultWrites, [{ ...model().ref, options: { reasoningLevel: "low" } }]);
+  assert.equal(f.app.getThoughtLevel?.(), "low");
   await command("/variant high", options);
-  assert.equal(f.defaultWrites.at(-1)?.options?.reasoningLevel, "high");
+  assert.equal(f.app.getThoughtLevel?.(), "high");
   const invalid = await command("/effort invalid", options);
   assert.match(invalid.response, /Unable to switch reasoning effort/);
-  assert.equal(f.defaultWrites.length, 2);
+  // 切换档位不再写全局默认（docs/specs/per-feature-model-binding.md）。
+  assert.equal(f.defaultWrites.length, 0);
 });
 
-test("preference write failures keep successful model and effort changes visible", async () => {
+test("model and effort switches succeed without persistence side effects", async () => {
   const f = fixture();
-  const command = createCommandCenter({
-    ...f.deps,
-    saveDefaultModelSelection: async () => {
-      throw new Error("test configuration write failure");
-    },
-  });
+  const command = createCommandCenter(f.deps);
   const options = { abortSignal: new AbortController().signal };
   const selected = await command({ text: "/model selected", modelSelection: model().ref }, options);
   assert.match(selected.response, /Model switched to personal\/vendor\/model\$literal:free/);
-  assert.match(
-    selected.response,
-    /could not be saved as the default.*test configuration write failure/,
-  );
+  // 默认模型持久化已移除：成功响应不再附带任何保存提示。
+  assert.doesNotMatch(selected.response, /could not be saved as the default/);
   assert.doesNotMatch(selected.response, /Unable to switch model/);
   assert.equal(selected.thoughtLevel, "high");
   const effort = await command("/effort low", options);
   assert.match(effort.response, /Reasoning effort switched to low/);
-  assert.match(effort.response, /could not be saved as the default/);
+  assert.doesNotMatch(effort.response, /could not be saved as the default/);
   assert.doesNotMatch(effort.response, /Unable to switch reasoning effort/);
   assert.equal(effort.thoughtLevel, "low");
   assert.equal(f.app.getThoughtLevel?.(), "low");
+  assert.equal(f.defaultWrites.length, 0);
 });
 
-test("TUI persists defaults through the shared repository across new sessions and restarts", async (t) => {
+test("TUI session switches no longer persist a global default model", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "zcode-tui-model-selection-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const filePath = join(dir, "provider_config.json");
   const seed = new NodePersonalProviderConfigRepository({ filePath, pollingIntervalMs: false });
   await seed.update((current) => ({ ...current, providerOrder: ["personal"] }));
@@ -269,7 +265,7 @@ test("TUI persists defaults through the shared repository across new sessions an
     createZCodeApp: async (options: ZCodeAppOptions) => {
       assert.equal(options.modelSelectionMode, "cli-default");
       const f = fixture(
-        options.resume ? restoredSelection : options.configuredDefaultModelSelection,
+        options.resume ? restoredSelection : options.runtimeConfig?.modelSelection,
       );
       f.app.resume = async () => ({
         appliedMessageCount: 0,
@@ -292,7 +288,6 @@ test("TUI persists defaults through the shared repository across new sessions an
       return {
         runtime: { registryService: {} },
         modelSelectionConfigRepository: repository,
-        configuredDefaultModelSelection: await repository.read(),
         dispose() {
           repository.dispose();
           personal.dispose();
@@ -305,14 +300,18 @@ test("TUI persists defaults through the shared repository across new sessions an
   const handler = createTuiSubmitPrompt(deps, createCliModeState(), "test");
   try {
     await handler({ text: "/model selected", modelSelection: model().ref }, options);
-    assert.deepEqual((await readFileConfig()).config.defaultModelSelection, restoredSelection);
+    // 切换只改当前会话；provider_config.json 不再落 defaultModelSelection
+    // （docs/specs/per-feature-model-binding.md）。
+    assert.equal((await readFileConfig()).config.defaultModelSelection, undefined);
+    assert.equal(created.at(-1)?.app.getModel?.(), "personal/vendor/model$literal:free");
     const activeTurnResult = await handler.sendInput!("/effort low", {});
     assert.equal(activeTurnResult.kind, "command_result");
-    const expected = { ...model().ref, options: { reasoningLevel: "low" } };
-    assert.deepEqual((await readFileConfig()).config.defaultModelSelection, expected);
-    await handler("/new", options);
-    assert.deepEqual(created.at(-1)?.options.configuredDefaultModelSelection, expected);
     assert.equal(created.at(-1)?.app.getThoughtLevel?.(), "low");
+    assert.equal((await readFileConfig()).config.defaultModelSelection, undefined);
+    await handler("/new", options);
+    // 新会话不再继承任何默认模型：未绑定，由 /model 显式选择。
+    assert.equal(created.at(-1)?.options.runtimeConfig?.modelSelection, undefined);
+    assert.equal(created.at(-1)?.app.getModel?.(), "");
     assert.equal(
       runtimeStarts,
       1,
@@ -324,18 +323,17 @@ test("TUI persists defaults through the shared repository across new sessions an
     assert.equal(created.at(-1)?.app.getThoughtLevel?.(), "high");
     await handler("/fork", options);
     assert.equal(created.at(-1)?.options.sessionId, "forked");
-    assert.deepEqual((await readFileConfig()).config.defaultModelSelection, expected);
-    const { defaultModelSelection: _selection, ...preservedConfig } = (await readFileConfig())
-      .config;
-    assert.deepEqual(preservedConfig, originalFile.config);
+    assert.equal((await readFileConfig()).config.defaultModelSelection, undefined);
+    assert.deepEqual((await readFileConfig()).config, originalFile.config);
   } finally {
     await handler.close?.();
   }
   const restarted = createTuiSubmitPrompt(deps, createCliModeState(), "test");
   try {
     const metadata = await restarted.getSessionMetadata!();
-    assert.equal(metadata.model, "personal/vendor/model$literal:free");
-    assert.equal(metadata.thoughtLevel, "low");
+    // 重启后的新会话同样无隐式模型；等待 /model 显式选择。
+    assert.equal(metadata.model, "");
+    assert.equal(metadata.thoughtLevel, undefined);
     assert.equal(runtimeStarts, 2, "restart opens a new repository instance");
   } finally {
     await restarted.close?.();
@@ -396,8 +394,7 @@ test("active-turn model picks use the same configuration command instead of beco
     startProcessProviderRegistryRuntime: async () => ({
       runtime: { registryService: {} },
       modelSelectionConfigRepository: {
-        read: async () => undefined,
-        saveConfiguredDefault: f.deps.saveDefaultModelSelection,
+        readFeatureSelections: async () => ({}),
       },
       dispose() {},
     }),
@@ -411,14 +408,12 @@ test("active-turn model picks use the same configuration command instead of beco
     assert.equal(forwarded, false);
     assert.equal(result.kind, "command_result");
     assert.deepEqual(f.writes, [{ ...model().ref, options: { reasoningLevel: "high" } }]);
-    assert.deepEqual(f.defaultWrites, f.writes);
+    // 活动回合内的切换同样不持久化默认模型。
+    assert.deepEqual(f.defaultWrites, []);
     await handler.sendInput!("/effort low", {});
     assert.equal(forwarded, false);
     assert.equal(f.app.getThoughtLevel?.(), "low");
-    assert.deepEqual(f.defaultWrites.at(-1), {
-      ...model().ref,
-      options: { reasoningLevel: "low" },
-    });
+    assert.equal(f.defaultWrites.length, 0);
   } finally {
     await handler.close?.();
   }

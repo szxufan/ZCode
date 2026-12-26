@@ -20,9 +20,7 @@ export async function resolveAutomationSubmissionModelSelection(params: {
     return view.effectiveSelection;
   }
 
-  const preferredSelection = (await params.modelSelectionService.getView()).preferredSelection;
-  if (!preferredSelection?.options?.reasoningLevel) {
-    throw new Error("Automation 无法从目标 Host 解析首选模型");
-  }
-  return preferredSelection;
+  // 不回退全局默认模型（spec：docs/specs/per-feature-model-binding.md）：
+  // 没有持久化选择说明该定时任务早于模型必填改造或数据残缺，派发报错并引导补选。
+  throw new Error("Automation 未配置模型，请编辑该定时任务并选择模型后重试");
 }

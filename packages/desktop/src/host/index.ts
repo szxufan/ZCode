@@ -199,7 +199,10 @@ import {
 } from "./windowRemoteConnectionRegistry.js";
 import { pushDynamicWorkflowUserModeToRemoteHosts } from "./remoteDynamicWorkflowUserMode.js";
 import { connectDesktopSourceServer } from "./connectDesktopSourceServer.js";
-import { prepareRemoteWorkspaceIdentity } from "./remoteWorkspacePreparation.js";
+import {
+  bindRemoteWorkspaceIdentityWithDeadline,
+  prepareRemoteWorkspaceIdentity,
+} from "./remoteWorkspacePreparation.js";
 import { createWindowHostControllerRuntime } from "./windowHostControllerService.js";
 import { resolveBotRemoteWorkspace } from "./botRemoteWorkspaceResolver.js";
 import { SourceServerDirectory } from "./sourceServerDirectory.js";
@@ -1846,30 +1849,43 @@ async function createWindowRemoteConnectionHandle(params: {
         : {}),
       ...(managedProfile && sourceServerDirectory
         ? {
-            bindWorkspaceIdentity: async (input) => {
-              input.signal?.throwIfAborted();
-              const currentRouteHint = buildRemoteWorkspaceIdentity(
-                input.workspacePath,
-                params.target,
-              );
-              const legacyRouteHint = await sourceServerDirectory!.resolveLegacyWorkspaceIdentity({
-                profileId: managedProfile!.profileId,
-                workspacePath: input.workspacePath,
-                fallback: input.legacyRouteHint ?? currentRouteHint,
-              });
-              input.signal?.throwIfAborted();
-              await connection.services.sourceServerWorkspaceService.resolveWorkspace({
-                workspacePath: input.workspacePath,
-                legacyRouteHint,
-              });
-            },
+            // 截止在能力实现内部统一生效：项目打开（resolveProjectHostService）与 Bot 绑定都直接
+            // 调用 bindWorkspaceIdentity，过去只有 registry 连接阶段的 prepare 包住截止（R8 回归）。
+            bindWorkspaceIdentity: (input: {
+              workspacePath: string;
+              stableWorkspaceIdentity: string;
+              legacyRouteHint?: string;
+              signal?: AbortSignal;
+            }) =>
+              bindRemoteWorkspaceIdentityWithDeadline(input, async (input) => {
+                input.signal?.throwIfAborted();
+                const currentRouteHint = buildRemoteWorkspaceIdentity(
+                  input.workspacePath,
+                  params.target,
+                );
+                const legacyRouteHint = await sourceServerDirectory!.resolveLegacyWorkspaceIdentity({
+                  profileId: managedProfile!.profileId,
+                  workspacePath: input.workspacePath,
+                  fallback: input.legacyRouteHint ?? currentRouteHint,
+                });
+                input.signal?.throwIfAborted();
+                await connection.services.sourceServerWorkspaceService.resolveWorkspace({
+                  workspacePath: input.workspacePath,
+                  legacyRouteHint,
+                });
+              }),
           }
         : {
-            bindWorkspaceIdentity: async (input) => {
-              await connection.services.sourceServerWorkspaceService.resolveWorkspace({
-                workspacePath: input.workspacePath,
-              });
-            },
+            bindWorkspaceIdentity: (input: {
+              workspacePath: string;
+              stableWorkspaceIdentity: string;
+              signal?: AbortSignal;
+            }) =>
+              bindRemoteWorkspaceIdentityWithDeadline(input, async (input) => {
+                await connection.services.sourceServerWorkspaceService.resolveWorkspace({
+                  workspacePath: input.workspacePath,
+                });
+              }),
           }),
       ...(managedProfile && sourceServerDirectory
         ? {

@@ -8,22 +8,9 @@ import {
   type ProviderApiType,
 } from "@zcode/provider";
 import { NodePersonalProviderConfigRepository } from "@zcode/provider-node";
-import type { ModelSelection } from "@zcode/shared/model-selection";
 
 const DEFAULT_CONTEXT_WINDOW = 200_000;
 const DEFAULT_MAX_OUTPUT_TOKENS = 32_000;
-
-export async function seedPersonalDefaultModelSelection(file: string, selection: ModelSelection) {
-  const repository = new NodePersonalProviderConfigRepository({
-    filePath: file,
-    pollingIntervalMs: false,
-  });
-  try {
-    await repository.update((current) => ({ ...current, defaultModelSelection: selection }));
-  } finally {
-    repository.dispose();
-  }
-}
 
 export type SeedReplayProviderModel =
   | string

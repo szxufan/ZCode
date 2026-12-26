@@ -1,10 +1,15 @@
-import type { ModelSelection, PersonalProviderConfigRepository } from "@zcode/provider";
+import type {
+  FeatureModelSelections,
+  PersonalProviderConfigRepository,
+} from "@zcode/provider";
+import type { ModelSelection } from "@zcode/provider";
+import type { ModelFeatureId } from "@zcode/shared/model-selection";
 
 export interface NodeModelSelectionConfigRepositoryOptions {
   readonly personalRepository: PersonalProviderConfigRepository;
 }
 
-/** 默认选择只是 Personal 文件的一个字段；IO、锁和失效通知由同一个 Repository 拥有。 */
+/** 功能绑定只是 Personal 文件的字段；IO、锁和失效通知由同一个 Repository 拥有。 */
 export class NodeModelSelectionConfigRepository {
   readonly #personal: PersonalProviderConfigRepository;
   readonly #subscriptions = new Set<() => void>();
@@ -14,20 +19,31 @@ export class NodeModelSelectionConfigRepository {
     this.#personal = options.personalRepository;
   }
 
-  async read(): Promise<ModelSelection | undefined> {
+  /** 按功能读取绑定（规格：docs/specs/per-feature-model-binding.md）；未绑定时返回空表。 */
+  async readFeatureSelections(): Promise<FeatureModelSelections> {
     this.#assertNotDisposed();
-    return (await this.#personal.read()).defaultModelSelection;
+    return (await this.#personal.read()).featureModelSelections ?? {};
   }
 
-  async saveConfiguredDefault(
-    selection: ModelSelection | undefined,
-  ): Promise<ModelSelection | undefined> {
+  /**
+   * 写入/清除单个功能的绑定；null 删除该键（编码边界省略空表，文件不落空对象）。
+   * 与 Provider/Model 更新共用同一把文件锁，写入互斥由 Personal Repository 保证。
+   */
+  async saveFeatureSelection(
+    featureId: ModelFeatureId,
+    selection: ModelSelection | null,
+  ): Promise<void> {
     this.#assertNotDisposed();
-    const snapshot = await this.#personal.update((current) => ({
-      ...current,
-      defaultModelSelection: selection,
-    }));
-    return snapshot.defaultModelSelection;
+    await this.#personal.update((current) => {
+      const next: Record<string, ModelSelection> = { ...(current.featureModelSelections ?? {}) };
+      if (selection === null) delete next[featureId];
+      else next[featureId] = selection;
+      const hasBindings = Object.keys(next).length > 0;
+      return {
+        ...current,
+        ...(hasBindings ? { featureModelSelections: next } : { featureModelSelections: undefined }),
+      };
+    });
   }
 
   onDidChange(listener: (reason: string) => void): () => void {

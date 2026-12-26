@@ -115,6 +115,13 @@ export async function writeProviderConfig(configPath, input) {
 
 export async function createApp(input) {
   const providerConfig = JSON.parse(await readFile(`${input.configPath}.provider.json`, "utf8"));
+  // 全局默认模型已移除（spec：per-feature-model-binding）：新 session 必须显式提交完整选择；
+  // 冷恢复仍由持久化 Session 选择接管，不用初始选择覆盖。
+  const modelSelection = {
+    providerId: providerConfig.providerId,
+    modelId: providerConfig.modelId,
+    options: { reasoningLevel: "disabled" },
+  };
   return input.modules.createZCodeApp({
     env: {
       ...process.env,
@@ -122,12 +129,9 @@ export async function createApp(input) {
       // 会话库默认在用户目录；需要检查或改写库内容的 case 用它指到本 case 的临时目录。
       ...(input.sessionDbPath ? { ZCODE_SESSION_DB_PATH: input.sessionDbPath } : {}),
     },
-    runtimeConfig: input.runtimeConfig,
-    // 重构后旧字符串解析入口已删除；新 session 使用完整选择，冷恢复仍由持久选择接管。
-    configuredDefaultModelSelection: {
-      providerId: providerConfig.providerId,
-      modelId: providerConfig.modelId,
-      options: { reasoningLevel: "disabled" },
+    runtimeConfig: {
+      ...input.runtimeConfig,
+      ...(input.resume ? {} : { modelSelection }),
     },
     userConfigPath: input.configPath,
     providerRegistry: createProviderRegistry(input.modules.provider, providerConfig),

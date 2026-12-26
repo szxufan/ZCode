@@ -255,7 +255,6 @@ export const runPrompt = async (
       permissionBroker: createHeadlessPermissionBroker(),
       ...(providerEndpointRoutingPort ? { providerEndpointRoutingPort } : {}),
       providerRegistry: providerRegistryRuntime.runtime.registryService,
-      configuredDefaultModelSelection: providerRegistryRuntime.configuredDefaultModelSelection,
       ...(providerRegistryRuntime.providerRuntimeHeadersPort
         ? {
             providerRuntimeHeadersPort: providerRegistryRuntime.providerRuntimeHeadersPort,

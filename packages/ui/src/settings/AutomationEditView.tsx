@@ -112,7 +112,6 @@ import {
   buildAutomationThoughtLevelOption,
   resolveAutomationModelItem,
   resolveAutomationModelTriggerLabel,
-  resolveAutomationPreferredModelValue,
 } from "@/settings/automationAgentConfigOptions.js";
 import {
   resolveChangedAutomationEditFields,
@@ -1550,10 +1549,6 @@ export function AutomationEditView({
     () => resolveAutomationModelItem(modelSelectGroups, effectiveModelValue),
     [effectiveModelValue, modelSelectGroups],
   );
-  const preferredModelValue = useMemo(
-    () => (modelSelectionView ? resolveAutomationPreferredModelValue(modelSelectionView) : null),
-    [modelSelectionView],
-  );
   const persistedSelectionInvalid = Boolean(
     originalSelection && modelSelectionView && modelSelectionView.selectionIssue,
   );
@@ -1569,25 +1564,6 @@ export function AutomationEditView({
       dedupeKey: `automation-model-selection-invalidated:${editing.automationId}`,
     });
   }, [editing, intl, modelSelectionView, persistedSelectionInvalid]);
-  useEffect(() => {
-    if (
-      editing ||
-      !preferredModelValue ||
-      modelManuallyChangedRef.current ||
-      persistedSelectionInvalid
-    )
-      return;
-    if (model) return;
-    // 旧表单把“默认模型”保存为空值，却又要求提交前必须存在具体候选，
-    // 导致初次创建按钮永远禁用。目标 Host ready 后直接选中并固化 preferredSelection。
-    modelSelection.current = preferredModelValue;
-    setModel(preferredModelValue);
-    thoughtManuallyChangedRef.current = false;
-    const preferredReasoning =
-      modelSelectionView?.preferredSelection?.options?.reasoningLevel ?? "";
-    thoughtLevelRef.current = preferredReasoning;
-    setThoughtLevel(preferredReasoning);
-  }, [editing, model, modelSelectionView, persistedSelectionInvalid, preferredModelValue]);
   const selectedModelMetadataThoughtOption = useMemo(() => {
     if (!selectedModelItem) return null;
     const decodedModel = decodeCustomModelValue(selectedModelItem.value);

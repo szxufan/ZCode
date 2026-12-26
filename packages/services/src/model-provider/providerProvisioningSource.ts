@@ -99,7 +99,7 @@ export async function readProvisionablePersonalConfig(
         rules.providerModelRules.length === 0 &&
         rules.manualProviderModelRules.length === 0 &&
         !personal.providerOrder?.length &&
-        personal.defaultModelSelection === undefined
+        personal.featureModelSelections === undefined
       )
         return personal;
     }

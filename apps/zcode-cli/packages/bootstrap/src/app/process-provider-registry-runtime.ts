@@ -156,7 +156,6 @@ export async function startProcessProviderRegistryRuntime(
       personalRepository: runtime.personalRepository,
     });
     try {
-      const configuredDefaultModelSelection = await modelSelectionConfigRepository.read();
       return Object.freeze({
         accountSource: standaloneAccount ?? accountSource,
         async syncAccountProviderConfig(next: AccountProviderConfigSnapshot): Promise<boolean> {
@@ -184,7 +183,6 @@ export async function startProcessProviderRegistryRuntime(
         runtime,
         snapshot,
         modelSelectionConfigRepository,
-        configuredDefaultModelSelection,
       });
     } catch (error) {
       disposeCredentialSubscription?.();

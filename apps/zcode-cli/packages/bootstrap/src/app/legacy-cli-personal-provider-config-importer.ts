@@ -16,14 +16,11 @@ import {
   ProviderConfigMap,
   type ProviderApiType,
   type ProviderConfigLayerUpdate,
-  type ModelSelection,
 } from "@zcode/provider";
 
 interface LegacyCliPersonalProviderConfigImportInput {
   readonly input: unknown;
 }
-
-const RETIRED_ZAPI_PROVIDER_ID = "builtin:zapi";
 
 class UnsupportedLegacyCliProviderConfigError extends Error {
   readonly providerId: string;
@@ -130,10 +127,9 @@ export function importLegacyCliPersonalProviderConfig(
     }
   }
 
-  // 默认选择与 Provider 由同一次旧文件读取生成，只在 Personal 文件首次创建时导入。
-  // 后续清空默认不能再次读取旧 main，也不能先创建半份配置阻止剩余字段迁移。
-  const defaultModelSelection = importLegacyCliConfiguredDefault(input.input) ?? undefined;
-  return Object.freeze({ providers, models, defaultModelSelection });
+  // 全局默认模型已移除（spec：docs/specs/per-feature-model-binding.md）：
+  // 旧文件的 main model 不再迁移为默认选择，只迁移 Provider/Model 事实。
+  return Object.freeze({ providers, models });
 }
 
 export async function readLegacyCliPersonalProviderConfig(input: {
@@ -150,16 +146,6 @@ export async function readLegacyCliPersonalProviderConfig(input: {
     if (error instanceof UnsupportedLegacyCliProviderConfigError) return null;
     throw error;
   }
-}
-
-/** 旧 CLI 用户文件中的 main model 只迁移为 Environment 默认选择。 */
-export function importLegacyCliConfiguredDefault(input: unknown): ModelSelection | null {
-  const main = parseLegacyCliModelConfig(input).model?.main;
-  if (!main || main.provider === RETIRED_ZAPI_PROVIDER_ID) return null;
-  return Object.freeze({
-    providerId: main.provider,
-    modelId: main.model,
-  });
 }
 
 type LegacyCliProvider = NonNullable<LegacyCliModelConfigProjection["provider"]>[string];

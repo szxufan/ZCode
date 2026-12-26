@@ -63,6 +63,8 @@ interface SourceServerManagementManager {
     profile: ConnectionProfile;
     target: Exclude<RemoteTarget, { kind: "server" }>;
     confirmIdentityChange?: boolean;
+    /** 身份确认是显式用户意图，携带安装授权：远端缺安装时同一 flight 内完成安装（R3 §身份确认）。 */
+    allowInstall?: boolean;
     membershipIntent?: "add" | "retain";
     context?: ConnectSourceServerOptions["context"];
   }): Promise<ManagedSourceServerConnection>;
@@ -221,6 +223,11 @@ export function createSourceServerManagementService(options: {
         profile,
         target,
         confirmIdentityChange: true,
+        // Bug 原因（2026-12-25 用户报告）：远端数据环境被整目录删除后重连，probe 报未安装，
+        // 而这里不携带安装授权，连接被 needs-install 守卫拦下、永远走不到带确认的握手，
+        // 「作为新设备使用」点了没有任何效果，且与向导安装路径互弹形成死循环。身份确认与
+        // 向导安装确认是同一级别的显式用户意图，同一 flight 内完成安装 + 换绑（R3 §身份确认）。
+        allowInstall: true,
         ...(options.onConnectionLog ? { context: { onLog: options.onConnectionLog } } : {}),
       });
       return await getSnapshot();

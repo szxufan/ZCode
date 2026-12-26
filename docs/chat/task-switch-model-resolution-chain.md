@@ -31,8 +31,8 @@ snapshot 到达前 toolbar 处于未就绪状态，不用 workspace 默认模型
 2. workspace `configOptions` 只提供可选目录和 provider 元数据。
 3. UI 不根据模型是否“仍可见”写回 session；entitlement loading、菜单过滤与排序只影响目录展示。
 4. 如果当前模型已被 Agent workspace registry 删除，Agent 在 idle 或下一 turn admission 的安全边界按
-   `default → last-used → catalog first` 选择 fallback，并用 `ModelSelected` 原子投影模型、实际 thought
-   和 thoughtLevels。
+   `last-used → catalog first` 选择 fallback（恢复语义；全局默认已随 per-feature-model-binding 移除），
+   并用 `ModelSelected` 原子投影模型、实际 thought 和 thoughtLevels。
 5. snapshot 到达前后都不允许 renderer 发送菜单首项作为自动切换；用户显式选择只走一次
    `switchModelConfig`，由 revision/CAS 与 Agent projection 收口。
 
@@ -42,7 +42,8 @@ store 和 sessions-index summary 都不是模型持久权威。
 ## Workspace 与 session 的隔离
 
 - 已存在 session：模型来自该 session runtime/projection。
-- draft pane：模型来自草稿种子和 workspace default，直到 createSession 建立 session 权威。
+- draft pane：模型来自草稿种子与 Recent（per-workspace），无全局默认回退，直到 createSession 建立
+  session 权威（docs/specs/per-feature-model-binding.md）。
 - 切换 session 不把草稿 workspace 默认值写入历史 session。
 - workspace 身份使用 `workspaceIdentity?.trim() || workspacePath`；远程恢复还必须保持
   `remoteSessionId`，禁止只按路径复用订阅、缓存或 provider registry。

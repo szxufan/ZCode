@@ -95,12 +95,10 @@ export function applyProtocolPresentationSurface(
 export function applyProtocolProviderRegistry(
   options: Omit<ZCodeAppOptions, "providerRegistry">,
   providerRegistry: ZCodeAppOptions["providerRegistry"],
-  configuredDefaultModelSelection?: ModelSelection,
 ): ZCodeAppOptions {
   return {
     ...options,
     providerRegistry,
-    ...(configuredDefaultModelSelection ? { configuredDefaultModelSelection } : {}),
   };
 }
 
@@ -116,7 +114,7 @@ export function createProtocolEffectiveModelSelectionResolver(
   modelSelectionFacade: Pick<ReturnType<typeof createNodeModelSelectionFacade>, "getView">,
 ): EffectiveModelSelectionResolver {
   const resolve = (selection: ModelSelection) =>
-    modelSelectionFacade.getView(undefined, undefined, { selection });
+    modelSelectionFacade.getView(undefined, { selection });
   return (selection, options) => {
     let view = resolve(selection);
     if (
@@ -404,7 +402,6 @@ export async function runZCodeProtocolAgent(
           ...applyProtocolProviderRegistry(
             applyProtocolPresentationSurface(appOptions, presentationSurface),
             activeProviderRegistryRuntime.runtime.registryService,
-            activeProviderRegistryRuntime.configuredDefaultModelSelection,
           ),
           // 只读同进程已应用快照；不为子任务另发 Host RPC，也不在 ModelFactory 偷换模型。
           resolveEffectiveModelSelection:

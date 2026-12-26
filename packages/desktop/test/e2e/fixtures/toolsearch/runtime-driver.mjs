@@ -9,9 +9,24 @@ const providers = await startProcessProviderRegistryRuntime(process.env);
 const options = JSON.parse(process.argv[3] ?? "{}");
 const recordingTool = "mcp__catalog__lookup";
 const recordedRequests = [];
+// 主会话不再有全局默认模型（spec：per-feature-model-binding）：Runtime/Adapter 集成驱动
+// 直接取 Personal Registry 首个可用模型作为显式初始选择。
+const registryView = providers.runtime.registryService.getView();
+const firstProvider = registryView.providers.find((provider) => provider.models.length > 0);
+const firstModel = firstProvider?.models[0];
+const firstReasoningLevel = firstModel?.config.optionSpecs.reasoningLevel.values[0];
+const modelSelection =
+  firstProvider && firstModel
+    ? {
+        providerId: firstProvider.providerId,
+        modelId: firstModel.modelId,
+        ...(firstReasoningLevel
+          ? { options: { reasoningLevel: firstReasoningLevel } }
+          : {}),
+      }
+    : undefined;
 const app = await createZCodeApp({
   providerRegistry: providers.runtime.registryService,
-  configuredDefaultModelSelection: providers.configuredDefaultModelSelection,
   env: process.env,
   // 已结束 turn 的内存事件会裁掉 messages；在真实事件到达时取证，不能事后把统计当正文。
   eventSink: {
@@ -21,6 +36,7 @@ const app = await createZCodeApp({
   },
   runtimeConfig: {
     workingDirectory: process.cwd(),
+    ...(modelSelection ? { modelSelection } : {}),
     toolSearch: { mode: options.mode ?? "native" },
     modelStreaming: process.argv[2] ?? "on",
     titleGeneration: { enabled: false },

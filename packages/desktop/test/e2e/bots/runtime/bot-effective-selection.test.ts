@@ -46,7 +46,6 @@ describe("BOT-E2E-SR99 绑定 Session 后的有效选择", () => {
             parsed.push(input?.selection);
             return {
               ...createBotModelSelectionView(),
-              preferredSelection: effective,
               effectiveSelection: available ? effective : null,
             };
           },
@@ -171,7 +170,6 @@ describe("BOT-E2E-SR87 有效选择", () => {
       const model = provider.models[0]!;
       const view = {
         ...base,
-        preferredSelection: effective,
         providers: [
           {
             ...provider,
@@ -268,7 +266,7 @@ describe("BOT-E2E-BASIS-01 旧 CLI 配置依据不降级", () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = createRecordingFeishuFetch(requests);
     const view = createBotModelSelectionView();
-    const selection = view.preferredSelection!;
+    const selection = { providerId: "bot-e2e-provider", modelId: "bot-e2e-model" };
     const harness = createBotsServiceHarness({
       modelSelectionService: { getView: async () => ({ ...view, effectiveSelection: selection }) },
       config: createFeishuConfig(),

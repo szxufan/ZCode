@@ -16,6 +16,36 @@ export const modelSelectionSchema = z
 
 export type ModelSelection = z.infer<typeof modelSelectionSchema>;
 
+/**
+ * 按功能绑定模型的 FeatureId（规格：docs/specs/per-feature-model-binding.md）。
+ * 存储层按此白名单拒绝未知功能键；新增功能时先扩 spec 再加枚举值。
+ */
+export const MODEL_FEATURE_IDS = [
+  "git-commit-message",
+  "agent-prompt-draft",
+  "app-control-session",
+] as const;
+
+export type ModelFeatureId = (typeof MODEL_FEATURE_IDS)[number];
+
+export const modelFeatureIdSchema = z.enum(MODEL_FEATURE_IDS);
+
+/**
+ * provider_config.json 的 featureModelSelections 整体校验；键即功能白名单。
+ * 绑定是稀疏的：用 partialRecord，未绑定的功能不出键（z.record(z.enum(...)) 在 zod v4
+ * 会要求枚举键全部在场，稀疏文件会被整体拒绝）。
+ */
+export const featureModelSelectionsSchema = z.partialRecord(
+  modelFeatureIdSchema,
+  modelSelectionSchema,
+);
+
+/** 功能 → 绑定的模型；绑定是稀疏的，未绑定的功能不出键。 */
+export type FeatureModelSelections = Readonly<Partial<Record<ModelFeatureId, ModelSelection>>>;
+
+/** 冻结空表；纯 Facade 无文件访问时的 featureSelections 占位。 */
+export const EMPTY_FEATURE_SELECTIONS: FeatureModelSelections = Object.freeze({});
+
 /** 公共解析结果。页面可以展示不完整选择，执行入口必须同时检查 selectionIssue。 */
 export interface EffectiveModelSelectionResult {
   readonly effectiveSelection: ModelSelection | null;

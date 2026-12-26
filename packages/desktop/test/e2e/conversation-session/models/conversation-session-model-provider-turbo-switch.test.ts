@@ -10,7 +10,6 @@ import {
   E2E_PLAN_DEFAULT_MODEL,
   E2E_PLAN_TURBO_MODEL,
   restartIntoWorkspace,
-  seedTurboAgentStartupModel,
   seedGlobalAgentReasoningLevel,
   seedBigModelOAuthCredential,
   seedBigModelConnectionSelection,
@@ -75,7 +74,6 @@ describe("模型 Provider Turbo 跨能力切换 E2E", () => {
       reasoningLevel: "enabled",
     });
     await restartWithTurboProviderFixture({
-      startupModel: E2E_PLAN_TURBO_MODEL,
       thoughtLevel: "enabled",
       // I39 的旧 Agent 仍持有 SQLite writer；必须等完整进程树退出后再隔离全局偏好，
       // 否则退出阶段的迟到写回会把 enabled 覆盖成上一 case 的 high。
@@ -108,7 +106,6 @@ async function prepareTurboDraft(thoughtLevel: "disabled" | "enabled") {
     reasoningLevel: thoughtLevel,
   });
   await restartWithTurboProviderFixture({
-    startupModel: E2E_PLAN_TURBO_MODEL,
     thoughtLevel,
   });
   await waitForSelectedModel(E2E_BIGMODEL_PLAN_PROVIDER_ID, E2E_PLAN_TURBO_MODEL);
@@ -116,7 +113,6 @@ async function prepareTurboDraft(thoughtLevel: "disabled" | "enabled") {
 }
 
 async function restartWithTurboProviderFixture(options: {
-  startupModel?: string;
   thoughtLevel: "disabled" | "enabled" | "high";
 }) {
   // Bug 根因：direct seed 与旧 Host/Agent 的退出写回并发时，新 provider 目录会被
@@ -159,9 +155,6 @@ async function restartWithTurboProviderFixture(options: {
         }));
       } finally {
         repository.dispose();
-      }
-      if (options.startupModel) {
-        await seedTurboAgentStartupModel(E2E_BIGMODEL_PLAN_PROVIDER_ID, options.startupModel);
       }
       await seedGlobalAgentReasoningLevel(options.thoughtLevel);
     },

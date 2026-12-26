@@ -8,7 +8,7 @@ export function createCustomProviderNodeKey(id: string): string {
 }
 
 export function renderModelProviderNavIcon(item: ModelProviderNavItem): ReactNode {
-  if (item.provider) {
+  if (item.type === "custom") {
     return <ProviderLogo logo={item.provider.config.logo} className="size-4" />;
   }
   return <PackageIcon className="size-4 shrink-0" />;

@@ -123,7 +123,10 @@ import { cn } from "@/components/lib/utils.js";
 import { useSelectDirectory } from "@/hooks/usePlatform.js";
 import { ServiceProvider, useServices } from "@/hooks/useServices.js";
 import { DEFAULT_APP_TOOL_SEARCH_MODE, type AppToolSearchMode } from "@zcode/shared";
-import { AGENT_PROMPT_DRAFT_WORKSPACE_REQUIRED_CODE } from "@zcode/services";
+import {
+  AGENT_PROMPT_DRAFT_MODEL_UNBOUND_CODE,
+  AGENT_PROMPT_DRAFT_WORKSPACE_REQUIRED_CODE,
+} from "@zcode/services";
 import { useSettings } from "@/hooks/useSettingService.js";
 import type { CreateTaskRequest, RemoteConnectionOpenPreference } from "@/app-shell/types.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
@@ -2154,44 +2157,49 @@ export function SettingsPage({
                           ) : activeSection === "agentPrompt" ? (
                             // 共享设置固定走本机 Host（与上方 useSettings({services: localHostServices}) 同边界），
                             // 避免远端 workspace 上下文把提示词配置档写进远端 setting。
-                            <AgentPromptSection
-                              profiles={sharedSettings?.agentPromptProfiles ?? []}
-                              activeProfileId={sharedSettings?.agentPromptActiveProfileId}
-                              onUpdateProfiles={(profiles) =>
-                                updateSharedSettings({ agentPromptProfiles: profiles })
-                              }
-                              onUpdateActiveProfileId={(profileId) =>
-                                updateSharedSettings({ agentPromptActiveProfileId: profileId })
-                              }
-                              aiWorkspacePath={aiWorkspacePathForPromptDraft}
-                              onGenerateDraft={async ({ instruction, mode, baseContent }) => {
-                                // AI 生成走本机 Host 的模型默认选择（与 commit message 生成同源）；
-                                // workspace ref 需要一个已打开的本地工作区来启动 CLI 进程。
-                                // 失败原因只抛稳定错误码，由 AgentPromptSection 按码映射 i18n 文案。
-                                const workspacePath = aiWorkspacePathForPromptDraft;
-                                if (!workspacePath) {
-                                  throw new Error(AGENT_PROMPT_DRAFT_WORKSPACE_REQUIRED_CODE);
+                            // AI 卡片的绑定展示/禁用需要订阅本机模型目录，同样只包本机 Host。
+                            <ServiceProvider services={localHostServices}>
+                              <AgentPromptSection
+                                profiles={sharedSettings?.agentPromptProfiles ?? []}
+                                activeProfileId={sharedSettings?.agentPromptActiveProfileId}
+                                onUpdateProfiles={(profiles) =>
+                                  updateSharedSettings({ agentPromptProfiles: profiles })
                                 }
-                                const view =
-                                  await localHostServices.modelSelectionService.getView();
-                                const selection = view.preferredSelection;
-                                if (!selection) {
-                                  throw new Error("agent-prompt-draft.model-missing");
+                                onUpdateActiveProfileId={(profileId) =>
+                                  updateSharedSettings({ agentPromptActiveProfileId: profileId })
                                 }
-                                const result =
-                                  await localHostServices.zcodeAgentService.generateAgentPromptDraft(
-                                    {
-                                      workspacePath,
-                                      selection,
-                                      instruction,
-                                      ...(mode === "revise" && baseContent !== undefined
-                                        ? { baseContent }
-                                        : {}),
-                                    },
-                                  );
-                                return result.text;
-                              }}
-                            />
+                                aiWorkspacePath={aiWorkspacePathForPromptDraft}
+                                onGenerateDraft={async ({ instruction, mode, baseContent, signal }) => {
+                                  // AI 生成走本机 Host 的功能绑定 featureSelections["agent-prompt-draft"]
+                                  // （spec：docs/specs/per-feature-model-binding.md）；workspace ref 需要
+                                  // 一个已打开的本地工作区来启动 CLI 进程。失败原因只抛稳定错误码，
+                                  // 由 AgentPromptSection 按码映射 i18n 文案。
+                                  const workspacePath = aiWorkspacePathForPromptDraft;
+                                  if (!workspacePath) {
+                                    throw new Error(AGENT_PROMPT_DRAFT_WORKSPACE_REQUIRED_CODE);
+                                  }
+                                  const view =
+                                    await localHostServices.modelSelectionService.getView();
+                                  const selection = view.featureSelections["agent-prompt-draft"];
+                                  if (!selection) {
+                                    throw new Error(AGENT_PROMPT_DRAFT_MODEL_UNBOUND_CODE);
+                                  }
+                                  const result =
+                                    await localHostServices.zcodeAgentService.generateAgentPromptDraft(
+                                      {
+                                        workspacePath,
+                                        selection,
+                                        instruction,
+                                        ...(mode === "revise" && baseContent !== undefined
+                                          ? { baseContent }
+                                          : {}),
+                                        ...(signal ? { signal } : {}),
+                                      },
+                                    );
+                                  return result.text;
+                                }}
+                              />
+                            </ServiceProvider>
                           ) : activeSection === "plugin" ? (
                             <PluginsSection
                               key={`plugin:${settingsSectionNavigationVersion}`}

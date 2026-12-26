@@ -6,6 +6,7 @@ import {
 import { afterEach } from "vitest";
 import { type ModelEvent, type ModelRequest, type ModelResult } from "@zcode/contracts";
 import {
+  completeNewModelSelection,
   ModelConfig,
   ModelOptionSpecsConfig,
   ModelPropertiesConfig,
@@ -40,6 +41,15 @@ export interface RegistryBackedTestModelExecutor {
 type RegistryBackedTestAppOptions = Omit<ZCodeAppOptions, "providerRegistry"> & {
   modelExecutor?: RegistryBackedTestModelExecutor;
   providerRegistry?: ZCodeAppOptions["providerRegistry"];
+  /**
+   * 旧测试选项（全局默认模型已移除）：非 resume 且未显式传 runtimeConfig.modelSelection 时
+   * 映射为显式 runtimeConfig.modelSelection；显式 undefined 保持未绑定。
+   */
+  configuredDefaultModelSelection?: {
+    providerId: string;
+    modelId: string;
+    options?: { reasoningLevel?: string };
+  };
 };
 
 const openedApps: Awaited<ReturnType<typeof createZCodeApp>>[] = [];
@@ -56,12 +66,36 @@ export async function createRegistryBackedTestApp(
   const providerRegistry = options.providerRegistry ?? createTestProviderRegistry(modelSelections);
   const { modelExecutor, ...appOptions } = options;
 
+  // 测试用例的选择可能只写身份不写档位（旧 registry 首项兜底会代为补齐）；
+  // 基座对齐 completeNewModelSelection 语义补最高档。
+  const completeSelection = (
+    selection: { providerId: string; modelId: string; options?: { reasoningLevel?: string } },
+  ) =>
+    completeNewModelSelection(providerRegistry.getView(), {
+      providerId: selection.providerId,
+      modelId: selection.modelId,
+      ...(selection.options ? { options: selection.options } : {}),
+    }) ?? { ...selection, options: { reasoningLevel: "medium" } };
+
+  // 全局默认模型已移除（docs/specs/per-feature-model-binding.md）：测试用例传
+  // configuredDefaultModelSelection 的意图是「这个新 App 用这个模型」，基座把它
+  // 映射为显式 runtimeConfig.modelSelection。旧行为下 resume 忽略该默认、显式传
+  // undefined 表示未绑定，两者都不能回落基座默认测试模型；只有两者都没传时补一个默认测试模型，
+  // 避免每个无关用例都要显式写选择。
+  const legacyConfiguredDefault =
+    "configuredDefaultModelSelection" in options
+      ? options.configuredDefaultModelSelection
+      : DEFAULT_TEST_MODEL;
+  const injectedSelection =
+    !options.resume && !appOptions.runtimeConfig?.modelSelection ? legacyConfiguredDefault : undefined;
+
   const app = await createZCodeApp({
     ...appOptions,
     runtimeConfig: {
       ...appOptions.runtimeConfig,
       // 测试基座默认关闭标题生成，避免无关 Session 测试产生额外模型调用与事件。
       titleGeneration: appOptions.runtimeConfig?.titleGeneration ?? { enabled: false },
+      ...(injectedSelection ? { modelSelection: completeSelection(injectedSelection) } : {}),
     },
     providerRegistry,
     ...(modelExecutor ? { modelAdapter: createRegistryBackedTestModelAdapter(modelExecutor) } : {}),

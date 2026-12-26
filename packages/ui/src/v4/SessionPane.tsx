@@ -6,7 +6,7 @@ import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useSessionRuntimeRestart } from "@/app-shell/useWorkspaceSessionReload.js";
 import { isRequestVerificationConfigNetworkError } from "@/request-security-edition/errors.js";
 import { useShallow } from "zustand/react/shallow";
-import { remoteHostIdFromWorkspaceIdentity } from "@zcode/shared";
+import { EMPTY_FEATURE_SELECTIONS, remoteHostIdFromWorkspaceIdentity } from "@zcode/shared";
 import { useRemoteConversationAvailable } from "@/v4/RemoteConversationAvailability.js";
 import {
   createRemoteWorkspaceDisconnectedError,
@@ -1130,9 +1130,17 @@ export function SessionPane({
     modelSelectionRead.state.status === "ready" ? modelSelectionRead.state.view : null;
   // selection 重读不代表 Provider 目录失效。历史名称沿用 hook 保留的同 Host 目录，
   // 避免先回退内部 ID 再跳回名称；提交配置仍只使用 ready 的完整 View。
-  const modelSelectionDisplayView =
-    modelSelectionView ??
-    (modelSelectionRead.state.status === "loading" ? modelSelectionRead.state.catalog : null);
+  // loading 期间的目录回退是纯展示投影：功能绑定表填空值，读取绑定的消费方只用 ready View。
+  const modelSelectionLoadingCatalog =
+    modelSelectionRead.state.status === "loading" ? modelSelectionRead.state.catalog : null;
+  const modelSelectionDisplayView = useMemo(
+    () =>
+      modelSelectionView ??
+      (modelSelectionLoadingCatalog
+        ? { ...modelSelectionLoadingCatalog, featureSelections: EMPTY_FEATURE_SELECTIONS }
+        : null),
+    [modelSelectionLoadingCatalog, modelSelectionView],
+  );
   const draftModelSelectionRevisionRef = useRef<number | null>(null);
   useEffect(() => {
     if (sessionId !== null) {

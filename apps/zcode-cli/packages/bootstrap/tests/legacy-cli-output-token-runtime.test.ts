@@ -88,11 +88,22 @@ describe("CLI 旧输出上限从首次导入到请求", () => {
           const app = await createZCodeApp({
             env,
             providerRegistry: processRuntime.runtime.registryService,
-            configuredDefaultModelSelection: processRuntime.configuredDefaultModelSelection,
+            // 旧文件不再迁移默认选择（per-feature-model-binding）：显式提交
+            // evaluation/eval-model（档位取 Registry 真实候选），让请求仍走到输出上限断言。
             modelAdapter: new AiSdkModelAdapter({ env: {}, network: { noProxy: "*" } }),
             sessionStore: store,
             skipUserConfig: true,
-            runtimeConfig: { mcp: { enabled: false }, workingDirectory: directory },
+            runtimeConfig: {
+              mcp: { enabled: false },
+              workingDirectory: directory,
+              modelSelection: {
+                providerId: "evaluation",
+                modelId: "eval-model",
+                ...(config?.optionSpecs.reasoningLevel.values.at(-1)
+                  ? { options: { reasoningLevel: config!.optionSpecs.reasoningLevel.values.at(-1)! } }
+                  : {}),
+              },
+            },
           });
           try {
             await expect(app.runtime.executeTurn("Reply with ok.")).rejects.toThrow(

@@ -59,7 +59,7 @@ function setupProvider(provider: BotProvider) {
   config.bots = [bot];
   // 续聊路径要求会话有可用的有效选择；与 BOT-E2E-BASIS-01 相同的绑定方式。
   const view = createBotModelSelectionView();
-  const selection = view.preferredSelection!;
+  const selection = { providerId: "bot-e2e-provider", modelId: "bot-e2e-model" };
   const broadcastEvents: string[] = [];
   const h = createBotsServiceHarness({
     config,

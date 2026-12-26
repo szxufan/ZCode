@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { modelSelectionSchema } from "@zcode/shared/model-selection";
+import { featureModelSelectionsSchema } from "@zcode/shared/model-selection";
 import { completeModelConfigDataSchema, modelConfigDataSchema } from "@zcode/shared/model-config";
 import {
   parsePersonalModelConfigRules,
@@ -9,11 +9,24 @@ import {
   type ProviderConfigLayerUpdate,
 } from "@zcode/provider";
 
-const CURRENT_SCHEMA_VERSION = 1 as const;
+const CURRENT_SCHEMA_VERSION = 2 as const;
 
 type ProviderConfigFileMigration = (input: unknown) => unknown;
 
-const migrations: ReadonlyMap<number, ProviderConfigFileMigration> = new Map();
+const migrations: ReadonlyMap<number, ProviderConfigFileMigration> = new Map([
+  [
+    1,
+    // v1 → v2：全局默认模型已移除（docs/specs/per-feature-model-binding.md）。
+    // 旧文件的 defaultModelSelection 直接丢弃——严格 schema 下不迁移会导致整份
+    // Personal Config 解码失败、Provider 配置观感丢失；功能绑定是 v2 新增字段。
+    (input: unknown) => {
+      if (!isRecord(input)) return input;
+      const config = isRecord(input.config) ? input.config : {};
+      const { defaultModelSelection: _dropped, ...rest } = config;
+      return { ...input, schemaVersion: 2, config: rest };
+    },
+  ],
+]);
 
 const storedProviderConfigSchema = z
   .object({
@@ -23,7 +36,8 @@ const storedProviderConfigSchema = z
         providerOrder: z.array(z.string().min(1)).optional(),
         providerConfigRules: z.unknown(),
         modelConfigRules: z.unknown(),
-        defaultModelSelection: modelSelectionSchema.optional(),
+        // 按功能绑定的模型；键受 FeatureId 白名单约束，未知功能键在解码边界拒绝。
+        featureModelSelections: featureModelSelectionsSchema.optional(),
       })
       .strict(),
   })
@@ -75,9 +89,9 @@ export function decodeProviderConfigFile(input: unknown): ProviderConfigLayerUpd
       normalizeLegacyManualRules(parsed.config.modelConfigRules),
     ),
     providerOrder: parsed.config.providerOrder,
-    ...(parsed.config.defaultModelSelection === undefined
+    ...(parsed.config.featureModelSelections === undefined
       ? {}
-      : { defaultModelSelection: parsed.config.defaultModelSelection }),
+      : { featureModelSelections: parsed.config.featureModelSelections }),
   });
 }
 
@@ -116,9 +130,9 @@ export function encodeProviderConfigFile(update: ProviderConfigLayerUpdate) {
       ...(update.providerOrder === undefined ? {} : { providerOrder: update.providerOrder }),
       providerConfigRules: { providerRules: update.providers.toJSON() },
       modelConfigRules: update.models.toPersonalJSON(),
-      ...(update.defaultModelSelection === undefined
+      ...(update.featureModelSelections === undefined
         ? {}
-        : { defaultModelSelection: update.defaultModelSelection }),
+        : { featureModelSelections: update.featureModelSelections }),
     },
   };
 }

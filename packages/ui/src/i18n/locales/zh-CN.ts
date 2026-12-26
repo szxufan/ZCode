@@ -2428,6 +2428,8 @@ const zhCN: Record<string, string> = {
   "git.actionMenu.commitDialog.error.noChanges": "当前没有可提交的更改。",
   "git.actionMenu.commitDialog.error.messageRequired": "请先输入或生成提交消息。",
   "git.actionMenu.commitDialog.error.generateFailed": "生成提交消息失败，请重试或手动填写。",
+  "git.actionMenu.commitDialog.error.modelUnbound":
+    "尚未绑定提交信息生成模型。请在「设置 → 模型设置 → 功能模型」中绑定后重试。",
   "git.actionMenu.commitDialog.error.requestFailed": "提交失败：{error}",
   "git.actionMenu.commitDialog.error.pushAfterCommitFailed": "已提交，但推送失败：{error}",
   "git.actionMenu.commitDialog.toast.success": "已提交当前更改",
@@ -3763,11 +3765,14 @@ const zhCN: Record<string, string> = {
     "描述你对提示词的要求，如：更简洁、强调测试优先、主动运行验证…",
   "settings.agentPrompt.ai.generate": "AI 生成",
   "settings.agentPrompt.ai.revise": "按指令修改正文",
-  "settings.agentPrompt.ai.pending": "AI 正在生成，可能需要一到两分钟…",
+  "settings.agentPrompt.ai.pending": "AI 正在生成，可随时停止或继续编辑…",
   "settings.agentPrompt.ai.undo": "撤销 AI 结果",
+  "settings.agentPrompt.ai.stop": "停止",
   "settings.agentPrompt.ai.workspaceRequired": "需要先打开一个工作区才能使用 AI 生成。",
   "settings.agentPrompt.ai.instructionRequired": "请先填写 AI 指令。",
-  "settings.agentPrompt.ai.modelMissing": "未配置默认模型，请先在模型设置中选择。",
+  "settings.agentPrompt.ai.modelBound": "模型：{model}",
+  "settings.agentPrompt.ai.modelUnbound":
+    "尚未为该功能绑定模型。请先在「设置 → 模型设置 → 功能模型」中绑定“系统提示词 AI 生成”。",
   "settings.agentPrompt.ai.emptyOutput": "AI 未返回可用内容，请调整指令后重试。",
   "settings.personalization.title": "个性化",
   "settings.personalization.description":
@@ -5065,6 +5070,24 @@ const zhCN: Record<string, string> = {
     "内置 Z.ai 与 BigModel 供应商，支持通过 OAuth 辅助完成配置。",
   "settings.modelProvider.presetEmpty": "尚未同步，请先完成 OAuth 登录。",
   "settings.modelProvider.customTitle": "自定义供应商",
+  "settings.modelProvider.featureModels.groupTitle": "功能模型",
+  "settings.modelProvider.featureModels.navLabel": "功能模型",
+  "settings.modelProvider.featureModels.description":
+    "为后台功能单独绑定模型：不绑定则该功能不可用，不再有全局默认模型。主会话模型在对话输入框的模型菜单中选择。",
+  "settings.modelProvider.featureModels.gitCommitMessage": "Git 提交信息生成",
+  "settings.modelProvider.featureModels.gitCommitMessage.description":
+    "提交对话框中「AI 生成」提交信息所用的模型。",
+  "settings.modelProvider.featureModels.agentPromptDraft": "系统提示词 AI 生成",
+  "settings.modelProvider.featureModels.agentPromptDraft.description":
+    "设置页「配置档」编辑器中 AI 生成/按指令修改正文所用的模型。",
+  "settings.modelProvider.featureModels.appControlSession": "扩展会话",
+  "settings.modelProvider.featureModels.appControlSession.description":
+    "扩展通过 app-control 创建会话且未显式指定模型时使用的模型。",
+  "settings.modelProvider.featureModels.unbound": "未绑定",
+  "settings.modelProvider.featureModels.selectModel": "重新选择模型",
+  "settings.modelProvider.featureModels.clearBinding": "清除绑定",
+  "settings.modelProvider.featureModels.saveFailed": "保存功能模型绑定失败，请重试。",
+  "settings.modelProvider.featureModels.loadFailed": "模型目录读取失败，请刷新后重试。",
   "settings.modelProvider.refresh": "刷新",
   "settings.modelProvider.reorderProvider": "拖拽调整供应商顺序",
   "settings.modelProvider.reorderModel": "拖拽调整模型顺序",
@@ -7584,6 +7607,7 @@ const zhCN: Record<string, string> = {
   "chat.error.feedback": "反馈问题",
   "chat.error.feedbackOpened": "已打开反馈，并自动带上报错现场",
   "chat.error.noAvailableModel": "当前没有可用模型。请开通编程套餐或配置自定义模型。",
+  "chat.error.selectModelFirst": "请先在上方工具栏选择模型，再发送消息。",
   "chat.error.remoteNoAvailableModel":
     "此远程设备尚无可用模型，请先在本机配置模型，保存后会自动同步到远程设备",
   "chat.error.sendFailed": "发送失败，请稍后重试。",

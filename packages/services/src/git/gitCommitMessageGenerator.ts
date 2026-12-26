@@ -129,7 +129,12 @@ export class GitCommitMessageGenerator {
     const providerId = currentModel?.providerId?.trim();
     const options = currentModel?.options;
     if (!providerId || !modelId) {
-      throw new GitCommitMessageGenerationError("未读取到当前模型。", "model-unavailable");
+      // 未绑定功能模型（spec：per-feature-model-binding）：message 用稳定错误码，
+      // 由 UI 按码映射指引文案，不依赖跨 RPC 存活的中文提示文本。
+      throw new GitCommitMessageGenerationError(
+        "git-commit-message.model-unbound",
+        "model-unavailable",
+      );
     }
     return {
       providerId,

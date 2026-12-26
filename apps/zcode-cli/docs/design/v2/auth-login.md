@@ -269,20 +269,20 @@ selecting either manual API key option keeps the `Set Up Coding Plan` panel
 open and replaces the setup choices with an inline API key input. `Esc`
 cancels that inline input and returns to the setup choices. `Enter` validates a
 non-empty key, submits the matching `/login <provider>-coding-plan-api-key
-<api-key>` command, and persists the private credential plus default model selection. When a
+<api-key>` command, and persists the private credential. When a
 manual API key is submitted through the TUI, the local user transcript row must
 redact the key and render only `/login <provider>-coding-plan-api-key
 <redacted>`.
 
 ## Personal Configuration and Runtime Resolution
 
-Setup uses `NodePersonalProviderConfigRepository` and
-`NodeModelSelectionConfigRepository.saveConfiguredDefault` to update the selected
-built-in account provider/model. The path is resolved from the explicit
+Setup uses `NodePersonalProviderConfigRepository` to trigger legacy import and
+normalize the personal provider configuration; it no longer writes a global
+default model selection. The path is resolved from the explicit
 `personalProviderConfigPath`, then `ZCODE_PERSONAL_PROVIDER_CONFIG_FILE`, then
 the shared personal provider configuration alongside the credential store.
 Existing personal providers are preserved, including the supported legacy config
-import on first write. OAuth tokens and account API keys are not written by
+import on first read. OAuth tokens and account API keys are not written by
 this setup flow into provider configuration.
 
 At request time the account auth adapter resolves the identity and source marker.

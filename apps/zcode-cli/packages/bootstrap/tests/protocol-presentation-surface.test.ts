@@ -32,18 +32,9 @@ describe("protocol presentation surface", () => {
 
   it("已装配进程 Registry 时直接作为 Provider 事实源", () => {
     const providerRegistry = {} as NonNullable<Parameters<typeof applyProtocolProviderRegistry>[1]>;
-    const configuredDefaultModelSelection = {
-      providerId: "deepseek",
-      modelId: "deepseek-v4-flash",
-    };
 
-    const options = applyProtocolProviderRegistry(
-      {},
-      providerRegistry,
-      configuredDefaultModelSelection,
-    );
+    const options = applyProtocolProviderRegistry({}, providerRegistry);
 
     expect(options.providerRegistry).toBe(providerRegistry);
-    expect(options.configuredDefaultModelSelection).toEqual(configuredDefaultModelSelection);
   });
 });

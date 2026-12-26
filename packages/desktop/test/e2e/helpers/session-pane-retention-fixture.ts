@@ -3,10 +3,7 @@ import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { seedProviderReadinessHistoryFixture } from "./provider-readiness-history-fixture.js";
-import {
-  seedPersonalProviderConfig,
-  seedPersonalDefaultModelSelection,
-} from "./model-provider-restart-config.js";
+import { seedPersonalProviderConfig } from "./model-provider-restart-config.js";
 
 /** 在启动 App 前准备隔离历史；工具仅作为已完成的持久记录，不实际执行或调用模型。 */
 export async function seedSessionPaneRetentionFixture(options: {
@@ -97,10 +94,6 @@ export async function seedSessionPaneRetentionFixture(options: {
     apiKey: "synthetic-no-remote-access",
     enabled: true,
     models: [{ id: "probe-model", contextWindow: 200_000, maxOutputTokens: 4096 }],
-  });
-  await seedPersonalDefaultModelSelection(providerFile, {
-    providerId: "probe-local",
-    modelId: "probe-model",
   });
   await writeFile(
     join(home, ".zcode/v2/setting.json"),

@@ -41,7 +41,7 @@ describe("Compact E2E App admission", () => {
         runtimeConfig: { workingDirectory: root },
         storageDir: root,
       });
-      const selection = options.configuredDefaultModelSelection;
+      const selection = options.runtimeConfig?.modelSelection;
       const registry = options.providerRegistry as provider.ProviderRegistry;
       const providerConfig = registry.getProvider("continue-fixture")!.config;
       const modelConfig = registry.getModel("continue-fixture", "fixture-model")!.config;

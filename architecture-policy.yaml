@@ -2497,6 +2497,16 @@ exceptions:
     paths:
       - packages/zcode-cua/src/**
     reason: The whole zcode-cua producer package (broker, native adapters, tools) entered the repo after the gate timestamp as pre-existing code moved from a separate repository; adopting its internal layers needs a dedicated CONTRACT pass (it has known internal cycles by design), not a mechanical split in this branch.
+  - id: ui-feature-model-bindings-new-file
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/settings/model-provider-section/FeatureModelBindingsCard.tsx
+    reason: 模型设置新增「功能模型」分区详情卡（docs/specs/per-feature-model-binding.md）：目录经 useModelSelectionServiceView 订阅本机 Host，写入走 IModelSelectionService.setFeatureSelection 唯一路径，UI 只做展示与选择；与 model-provider-section 同级现有文件同一模块边界，本次不接管整目录。
+  - id: cli-tui-runtime-default-removal-edit
+    rule: unmanaged-new-file
+    paths:
+      - apps/zcode-cli/packages/cli/src/tui-prompt-handler-runtime.ts
+    reason: 移除全局默认模型的存量编辑（docs/specs/per-feature-model-binding.md 阶段 3）：该文件仅删除 configuredDefaultModelSelection 的读取与透传（新会话保持未绑定），不新增状态 owner、公共契约或模块依赖；zcode-cli 目录本次不接管。
   - id: ui-more-locales-new-files
     rule: unmanaged-new-file
     paths:

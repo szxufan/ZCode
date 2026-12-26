@@ -5,10 +5,7 @@ import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import {
-  seedPersonalDefaultModelSelection,
-  seedPersonalProviderConfig,
-} from "./model-provider-restart-config.js";
+import { seedPersonalProviderConfig } from "./model-provider-restart-config.js";
 import {
   loadToolSearchResponses,
   toolSearchResponseStage,
@@ -78,10 +75,6 @@ export async function createToolSearchCliFixture(
       apiKey: "test-only",
       baseURL: `http://127.0.0.1:${port}/v1`,
       models: [{ id: "test-toolsearch", ...properties }],
-    });
-    await seedPersonalDefaultModelSelection(personalPath, {
-      providerId: "toolsearch-process",
-      modelId: "test-toolsearch",
     });
   }
   // 修复原因：fixture 的 HOME/storage 是全新目录，CLI 首次启动要同步播种约 1100 个官方插件文件，Windows 上 30s+，

@@ -49,7 +49,6 @@ import {
   standaloneAccountProviderCredentialKey,
 } from "./app/standalone-account-provider-runtime.js";
 import {
-  NodeModelSelectionConfigRepository,
   NodePersonalProviderConfigRepository,
   PERSONAL_PROVIDER_CONFIG_FILE_NAME,
   ZCODE_PERSONAL_PROVIDER_CONFIG_FILE_ENV,
@@ -343,20 +342,19 @@ async function persistStandaloneCodingPlanConnection(input: {
     input.personalProviderConfigPath ??
     input.env[ZCODE_PERSONAL_PROVIDER_CONFIG_FILE_ENV]?.trim() ??
     join(dirname(input.credentialStore.filePath), PERSONAL_PROVIDER_CONFIG_FILE_NAME);
-  // 登录与运行时共享文件和事务；首次写入仍先保留旧用户 Provider，不能仅写默认值。
+  // 登录与运行时共享文件；旧用户配置仍由 read 的 importLegacy 一次性导入。
+  // 不再写入全局默认模型（spec：docs/specs/per-feature-model-binding.md）：
+  // 登录只保证凭据与 Provider 事实；模型由用户显式选择（TUI /model、桌面 Composer）。
   const personalRepository = new NodePersonalProviderConfigRepository({
     filePath: path,
     commitGuard: input.commitGuard,
     importLegacy: () => readLegacyCliPersonalProviderConfig({}),
     pollingIntervalMs: false,
   });
-  const repository = new NodeModelSelectionConfigRepository({
-    personalRepository,
-  });
   try {
-    await repository.saveConfiguredDefault({ providerId, modelId });
+    // 读取触发旧 CLI 配置一次性导入与旧版本文件规范化；无旧配置时不再为默认模型落盘创建文件。
+    await personalRepository.read();
   } finally {
-    repository.dispose();
     personalRepository.dispose();
   }
   return {

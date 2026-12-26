@@ -1,6 +1,6 @@
 // tui-prompt-handler.ts 顶到 oxlint max-lines 上限（400 行），把 createApp 里
 // 「读 dotenv → 定位要恢复的会话 → 装 bootstrap 模块 → 起 Provider Registry
-// 常驻运行时 → 读默认模型选择」这段进程级准备拆到本文件；
+// 常驻运行时」这段进程级准备拆到本文件；
 // 公开面仍从 tui-prompt-handler.ts 导出。
 import type { ZCodeAppOptions } from "@zcode/bootstrap";
 import { loadBootstrapModule } from "./bootstrap-loader.js";
@@ -82,9 +82,6 @@ export async function prepareTuiAppRuntime(
         },
   );
   const providerRegistryRuntime = await state.providerRegistryRuntimePromise;
-  const configuredDefaultModelSelection = providerRegistryRuntime?.modelSelectionConfigRepository
-    ? await providerRegistryRuntime.modelSelectionConfigRepository.read()
-    : providerRegistryRuntime?.configuredDefaultModelSelection;
   const createProviderEndpointRoutingPort =
     deps.createProviderEndpointRoutingPort ??
     bootstrapModule?.createDefaultProviderEndpointRoutingPort;
@@ -99,7 +96,6 @@ export async function prepareTuiAppRuntime(
 
   return {
     appEnv,
-    configuredDefaultModelSelection,
     createAppFactory,
     providerRegistryRuntime,
     sessionId,

@@ -2,11 +2,7 @@ import type { ComposerInitialConfig } from "@/store/zcodeSessionStoreTypes.js";
 import type { ModelSelection } from "@zcode/shared/model-selection";
 import type { ModelSelectionView } from "@zcode/services";
 import { completeNewModelSelection } from "@zcode/provider";
-import {
-  isSelectionInView,
-  readComposerRecent,
-  resolveDraftInitialModelSelection,
-} from "@/lib/composerRecent.js";
+import { isSelectionInView, readComposerRecent } from "@/lib/composerRecent.js";
 import { logger } from "@/logger.js";
 import {
   readV4ComposerDraft,
@@ -38,7 +34,7 @@ export function initializeNewTaskDraft(
       planEnabled: false,
       modelSelection: recentSelection
         ? completeRecentReasoningLevel(view, recentSelection)
-        : (resolveDraftInitialModelSelection(view, null).selection ?? undefined),
+        : undefined,
     },
     ...(recentSelection ? { recentModelSelection: recentSelection } : {}),
   };

@@ -1457,11 +1457,6 @@ describe("session persistence", () => {
       let switched = false;
       let app: Awaited<ReturnType<typeof createZCodeApp>>;
       app = await createZCodeApp({
-        configuredDefaultModelSelection: {
-          providerId: "zai",
-          modelId: "glm-main",
-          options: { reasoningLevel: "high" },
-        },
         env: {
           ZCODE_STORAGE_DIR: tempRoot,
         },
@@ -1497,6 +1492,11 @@ describe("session persistence", () => {
         ]),
         runtimeConfig: {
           workingDirectory: tempRoot,
+          modelSelection: {
+            providerId: "zai",
+            modelId: "glm-main",
+            options: { reasoningLevel: "high" },
+          },
         },
         sessionId: createSessionId("bootstrap-workflow-model-switch"),
         sessionStore: store,

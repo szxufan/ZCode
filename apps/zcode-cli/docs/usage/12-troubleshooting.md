@@ -7,7 +7,7 @@
 ## 启动或配置失败
 
 - `Unknown option`：参数不属于该构建。确认是否把其他 CLI 的 `--model`、`--settings`、`--max-turns` 等参数带进来了；新源码的参数也可能尚未进入旧产物。
-- 模型缺失或改配置无效：检查个人 provider 文件、默认模型选择、API 类型和 Key；已迁移的源码构建不会每次重读旧 `model/provider` 设置。见[配置](03-config.md)。
+- 模型缺失或改配置无效：检查个人 provider 文件、功能模型绑定、API 类型和 Key；已迁移的源码构建不会每次重读旧 `model/provider` 设置。见[配置](03-config.md)。
 - 配置部分被忽略：检查 JSON 语法和字段诊断。MCP、Hook 等字段有独立校验，不要将所有问题归为凭据错误。
 - 构建能启动但资源缺失：保留 bundle 相邻资源，确认依赖和准备步骤完整；`doctor` 不会验证全部插件、模型或外部程序。
 - 平台或执行失败：核对 CPU 架构、系统版本和执行权限。Windows 使用 `.exe`；外部 Hook/MCP 依赖另行安装。

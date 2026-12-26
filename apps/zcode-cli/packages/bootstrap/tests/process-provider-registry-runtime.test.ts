@@ -203,7 +203,7 @@ describe("process provider registry runtime", () => {
           runtime.runtime.registryService.getProvider(current === personal ? team : personal),
         ).toBeUndefined();
         expect(
-          facade.getView(undefined, undefined, { selection: original }).effectiveSelection,
+          facade.getView(undefined, { selection: original }).effectiveSelection,
         ).toEqual({ ...original, providerId: current });
         expect(original.providerId).toBe(personal);
       }
@@ -295,15 +295,20 @@ describe("process provider registry runtime", () => {
       [ZCODE_PERSONAL_PROVIDER_CONFIG_FILE_ENV]: personalFilePath,
     });
     try {
-      expect(started.configuredDefaultModelSelection).toBeUndefined();
       expect(await readFile(personalFilePath, "utf8")).toBe("{not-json");
+      // 默认选择写入已随全局默认移除；坏文件下功能绑定写入同样必须失败且不落盘。
       await expect(
-        started.modelSelectionConfigRepository.saveConfiguredDefault(undefined),
+        started.modelSelectionConfigRepository.saveFeatureSelection(
+          "git-commit-message",
+          { providerId: "fixture-provider", modelId: "fixture-model" },
+        ),
       ).rejects.toThrow();
     } finally {
       started.dispose();
     }
-    await expect(started.modelSelectionConfigRepository.read()).rejects.toThrow("已 dispose");
+    await expect(
+      started.modelSelectionConfigRepository.readFeatureSelections(),
+    ).rejects.toThrow("已 dispose");
     await expect(started.runtime.start()).rejects.toThrow("已 dispose");
   });
 
@@ -694,7 +699,7 @@ describe("process provider registry runtime", () => {
       ["custom"],
     );
     expect(JSON.parse(await readFile(personalFilePath, "utf8"))).toMatchObject({
-      schemaVersion: 1,
+      schemaVersion: 2,
       config: {
         providerConfigRules: {
           providerRules: [
@@ -703,23 +708,16 @@ describe("process provider registry runtime", () => {
         },
       },
     });
-    expect(standaloneRuntime?.configuredDefaultModelSelection).toEqual({
-      providerId: "custom",
-      modelId: "model-a",
-    });
+    // 旧文件迁移只产出 Provider 事实，不再写默认选择
+    // （docs/specs/per-feature-model-binding.md）。
+    expect(standaloneRuntime?.configuredDefaultModelSelection).toBeUndefined();
     expect(
       JSON.parse(await readFile(personalFilePath, "utf8")).config.defaultModelSelection,
-    ).toEqual({
-      providerId: "custom",
-      modelId: "model-a",
-    });
+    ).toBeUndefined();
     standaloneRuntime?.dispose();
 
     const protocolRestart = await startProcessProviderRegistryRuntime(env);
-    expect(protocolRestart?.configuredDefaultModelSelection).toEqual({
-      providerId: "custom",
-      modelId: "model-a",
-    });
+    expect(protocolRestart?.configuredDefaultModelSelection).toBeUndefined();
     protocolRestart?.dispose();
 
     await writeFile(
@@ -746,10 +744,7 @@ describe("process provider registry runtime", () => {
     expect(restarted?.snapshot.registry.providers.map((entry) => entry.providerId)).toEqual([
       "custom",
     ]);
-    expect(restarted?.configuredDefaultModelSelection).toEqual({
-      providerId: "custom",
-      modelId: "model-a",
-    });
+    expect(restarted?.configuredDefaultModelSelection).toBeUndefined();
     restarted?.dispose();
   });
 });
@@ -826,7 +821,7 @@ function zcodeBuiltinRelease(input: {
 
 function personalRelease(providerRules: readonly unknown[]) {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     config: {
       providerConfigRules: { providerRules },
       modelConfigRules: { providerModelRules: [], manualProviderModelRules: [] },

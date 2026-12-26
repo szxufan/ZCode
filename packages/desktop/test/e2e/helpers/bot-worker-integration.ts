@@ -97,15 +97,13 @@ export async function createBotWorkerIntegration(baseUrl: string, dropTextContai
     await runtime.start();
     const facade = createNodeModelSelectionFacade(runtime.registryService);
     const modelSelectionService = {
-      getView: async (input?: ModelSelectionViewInput) =>
-        facade.getView(modelSelection, undefined, input),
+      getView: async (input?: ModelSelectionViewInput) => facade.getView(undefined, input),
     };
     const selected = await modelSelectionService.getView({ selection: modelSelection });
-    if (!selected.preferredSelection || !selected.effectiveSelection) {
+    if (!selected.effectiveSelection) {
       throw new Error(
         JSON.stringify({
           stage: "fixture-model",
-          preferred: selected.preferredSelection,
           issue: selected.selectionIssue,
           providers: selected.providers.map((p) => ({
             id: p.providerId,

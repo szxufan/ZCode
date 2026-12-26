@@ -95,7 +95,7 @@ it("BOT-E2E-RW-02 legacy 与 stable Bot 通过同一 Source 身份完成任务�
   const remoteScopes: unknown[] = [];
   let onRemotePrompt: (() => void) | undefined;
   const view = createBotModelSelectionView();
-  const selected = view.preferredSelection!;
+  const selected = { providerId: "bot-e2e-provider", modelId: "bot-e2e-model" };
   const taskService = {
     resumeTask: async () => ({
       taskId: "remote-task",

@@ -357,7 +357,6 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
             // 只共用通道，不共用批准结果，权限模式仍固定 build。
             permissionBroker: options.permissionBroker,
             providerRegistry: options.providerRegistry,
-            configuredDefaultModelSelection: options.configuredDefaultModelSelection,
             providerEndpointRoutingPort: options.providerEndpointRoutingPort,
             providerRuntimeHeadersPort: options.providerRuntimeHeadersPort,
             readReplyLanguage: options.readReplyLanguage,
@@ -370,6 +369,12 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
               workingDirectory: request.cwd,
               taskType: request.resume ? "fork" : "interactive",
               mode: "build",
+              // 全局默认已移除（docs/specs/per-feature-model-binding.md）：无显式
+              // request.model 的新后台根继承启动方明确提交的初始选择，不是目录隐式推荐；
+              // resume 仍由持久化 Session 事实恢复，不在此覆盖。
+              ...(!request.resume && options.runtimeConfig?.modelSelection
+                ? { modelSelection: options.runtimeConfig.modelSelection }
+                : {}),
             },
           });
           if (request.model) {
@@ -1228,11 +1233,6 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       configResult,
       getConfiguredMcpServers: () =>
         mcpConfigurationSource?.getSnapshot().servers ?? configuredMcpServers,
-      ...(options.configuredDefaultModelSelection
-        ? {
-            configuredDefaultModelSelection: options.configuredDefaultModelSelection,
-          }
-        : {}),
       executionPort,
       localSettingStore,
       logger,

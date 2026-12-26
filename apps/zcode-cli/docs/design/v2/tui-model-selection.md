@@ -14,10 +14,9 @@ contract.
 - Non-popup clients that submit `/model` show the current session model and
   configured selectable models as text.
 - `/model list` is the explicit list form.
-- `/model main` switches to `model.main`.
-- `/model lite` switches to `model.lite` when it is configured.
 - `/model <provider/model>` switches to a configured selectable model with that exact id.
-- The selectable set includes `model.main`, optional `model.lite`, and every model declared under every configured `provider.*.models`.
+  The historical `main`/`lite` aliases are removed; unrecognized names report an error.
+- The selectable set includes every model declared under every configured `provider.*.models`.
 - Picker rows are command-shaped. Selecting a row submits `/model <provider/model>`
   through the normal command center path.
 - Picker rows prioritize the human model name on the left. The provider name
@@ -36,13 +35,13 @@ contract.
 ## State Boundary
 
 TUI 不拥有选型状态，只渲染 Bootstrap 的每会话 `cliDefaultSelection`。CLI 装配显式使用
-`modelSelectionMode: "cli-default"`；`/model` 和 `/effort` 修改并持久化下一条用户消息的默认选择，
-不提前改变 Core Session Selection。CLI 用户消息在入口补齐 Selection，实际接受后成为 Session
+`modelSelectionMode: "cli-default"`；`/model` 和 `/effort` 只修改当前会话下一条用户消息的选择，
+不再持久化为新会话默认模型。CLI 用户消息在入口补齐 Selection，实际接受后成为 Session
 续跑选择。App/Bot 的现有显式配置入口不因 CLI 装配改变语义。
 
-新 CLI 会话从 Provider Config 的 `config.defaultModelSelection` 初始化默认值，恢复会话读现有
-`runtime/model_selection` entry。全局保存继续复用现有命令路径，不引入新配置文件或迁移。
-后台唤起和 Goal 直接使用 Session Selection；不会从 CLI 默认值补模型。闲时临时选择不写普通用户 entry。
+全局默认模型已移除（spec：per-feature-model-binding）：新 CLI 会话初始未绑定模型，
+发送报 `Select a model before sending a message`，需先显式选择；恢复会话读现有
+`runtime/model_selection` entry。后台唤起和 Goal 直接使用 Session Selection；闲时临时选择不写普通用户 entry。
 
 Draft（deferred）会话在首条输入前还没有 `session` 行。此时 `/model`、`/effort` 及 App 的选型/档位命令
 仍立即在内存生效，但写 `runtime/model_selection` entry 会因外键约束失败；这是已知时序，

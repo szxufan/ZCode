@@ -60,24 +60,14 @@ export function completeAuxiliaryRegistryModelSelection(
 export function resolveRegistryOwnedSelection(
   registry: ProviderRegistryModelSource,
   requested: string,
-  configuredDefault?: ModelSelection,
   options?: { allowMissingReasoning?: boolean },
 ): ResolvedRegistrySelection | undefined {
-  const parsed = parseRequestedModelSelection(requested, configuredDefault);
-  const selection =
-    parsed && requested.trim() !== "main"
-      ? normalizeModelSelection(registry.getView(), parsed)
-      : parsed;
+  // 全局默认模型已移除（spec：docs/specs/per-feature-model-binding.md）：
+  // "main" 别名不再解析为 configuredDefault，作为普通模型名走目录匹配，
+  // 不存在时由调用方收到「模型不存在」错误。无现存调用方传 "main"。
+  const parsed = parseProviderQualifiedModelSelection(requested);
+  const selection = parsed ? normalizeModelSelection(registry.getView(), parsed) : parsed;
   return selection ? resolveRegistryOwnedModelSelection(registry, selection, options) : undefined;
-}
-
-function parseRequestedModelSelection(
-  requested: string,
-  configuredDefault?: ModelSelection,
-): ModelSelection | undefined {
-  const normalized = requested.trim();
-  if (normalized === "main") return configuredDefault;
-  return parseProviderQualifiedModelSelection(normalized);
 }
 
 export function parseProviderQualifiedModelSelection(

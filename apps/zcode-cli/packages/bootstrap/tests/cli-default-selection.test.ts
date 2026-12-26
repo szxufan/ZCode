@@ -105,10 +105,12 @@ describe("CLI 默认选择与 Session 续跑选择", () => {
       },
     };
     let store = await createSqliteSessionStore({ dbPath: join(root, "sessions.sqlite") });
+    // 全局默认已移除（per-feature-model-binding）：初始模型经显式 runtimeConfig 提交；
+    // resume 恢复持久化的 Session 选择，不再与全局默认比较。
     let app = await createRegistryBackedTestApp({
       ...common,
       sessionStore: store,
-      configuredDefaultModelSelection: initial,
+      runtimeConfig: { ...common.runtimeConfig, modelSelection: initial },
     });
     try {
       await app.submitPrompt("Create session");
@@ -123,7 +125,6 @@ describe("CLI 默认选择与 Session 续跑选择", () => {
         sessionStore: store,
         sessionId,
         resume: true,
-        configuredDefaultModelSelection: initial,
       });
       await app.resume();
       expect(app.getModel()).toBe("provider-b/model-b");

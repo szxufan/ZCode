@@ -424,6 +424,8 @@ export interface ZCodeAgentGenerateAgentPromptDraftParams extends ZCodeAgentWork
   selection: ZCodeWorkspaceGenerateTextParams["selection"];
   instruction: string;
   baseContent?: string;
+  /** 用户停止（spec §6 取消语义）：透传后 abort 会同时通知 CLI 取消生成。 */
+  signal?: AbortSignal;
 }
 
 export interface ZCodeAgentTestModelConnectivityParams extends ZCodeAgentWorkspaceTarget {

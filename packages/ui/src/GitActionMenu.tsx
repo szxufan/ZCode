@@ -1065,9 +1065,14 @@ export function GitActionMenu({
         error: message,
       });
       setCommitError(
-        intl.formatMessage({
-          id: "git.actionMenu.commitDialog.error.generateFailed",
-        }),
+        // 未绑定功能模型按码映射成指引（spec：per-feature-model-binding），其余失败保持通用文案。
+        message === "git-commit-message.model-unbound"
+          ? intl.formatMessage({
+              id: "git.actionMenu.commitDialog.error.modelUnbound",
+            })
+          : intl.formatMessage({
+              id: "git.actionMenu.commitDialog.error.generateFailed",
+            }),
       );
     } finally {
       setCommitMessageGenerationPending(false);
@@ -1151,9 +1156,14 @@ export function GitActionMenu({
             error: message,
           });
           setCommitError(
-            intl.formatMessage({
-              id: "git.actionMenu.commitDialog.error.generateFailed",
-            }),
+            // 与显式「AI 生成」一致：未绑定功能模型给出绑定指引，其余失败保留通用文案。
+            message === "git-commit-message.model-unbound"
+              ? intl.formatMessage({
+                  id: "git.actionMenu.commitDialog.error.modelUnbound",
+                })
+              : intl.formatMessage({
+                  id: "git.actionMenu.commitDialog.error.generateFailed",
+                }),
           );
           return;
         } finally {

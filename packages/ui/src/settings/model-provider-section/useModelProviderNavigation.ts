@@ -2,6 +2,10 @@ import { useEffect, useMemo } from "react";
 import type { ProviderSettingsFormProvider } from "@/lib/providerSettingsFormTypes.js";
 import { getProviderFormLabel } from "@/lib/providerSettingsFormTypes.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import {
+  MODEL_PROVIDER_FEATURE_MODELS_NODE_KEY,
+  type ModelProviderNavGroup,
+} from "@/settings/model-provider-section/constants.js";
 import { createCustomProviderNodeKey } from "@/settings/model-provider-section/utils.js";
 import {
   sortModelProvidersForDisplay,
@@ -32,9 +36,22 @@ export function useModelProviderNavigation({
   }, [displayOrder, modelProviders]);
 
   const navigationGroups = useMemo(() => {
-    const groups = [
+    const groups: ModelProviderNavGroup[] = [
       {
-        id: "custom" as const,
+        // 「功能模型」固定排第一组：后台功能（commit 生成等）的模型绑定入口，
+        // 也是自定义供应商为空时设置页的默认落点。
+        id: "feature-models",
+        title: intl.formatMessage({ id: "settings.modelProvider.featureModels.groupTitle" }),
+        items: [
+          {
+            key: MODEL_PROVIDER_FEATURE_MODELS_NODE_KEY,
+            type: "feature-models",
+            label: intl.formatMessage({ id: "settings.modelProvider.featureModels.navLabel" }),
+          },
+        ],
+      },
+      {
+        id: "custom",
         title: intl.formatMessage({ id: "settings.modelProvider.customTitle" }),
         items: customProviders.map((provider) => ({
           key: createCustomProviderNodeKey(provider.providerId),

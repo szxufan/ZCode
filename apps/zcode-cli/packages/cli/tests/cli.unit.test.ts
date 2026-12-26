@@ -646,7 +646,6 @@ test("borrows one process provider registry for a headless prompt and disposes i
           selectionRepositoryDisposals += 1;
           runtimeDisposals += 1;
         },
-        configuredDefaultModelSelection: { providerId: "provider-a", modelId: "model-a" },
         modelSelectionConfigRepository: {
           dispose: () => {
             selectionRepositoryDisposals += 1;
@@ -666,10 +665,6 @@ test("borrows one process provider registry for a headless prompt and disposes i
     createZCodeApp: (options) => {
       assert.equal(options?.providerRegistry, providerRegistry);
       assert.equal(options?.providerRuntimeHeadersPort, providerRuntimeHeadersPort);
-      assert.deepEqual(options?.configuredDefaultModelSelection, {
-        providerId: "provider-a",
-        modelId: "model-a",
-      });
       return {
         close: async () => {},
         runtime: {} as never,
@@ -2310,8 +2305,9 @@ test("wires TUI model command into app server state", async () => {
   };
   assert.equal(exitCode, 0);
   assert.deepEqual(requestedSelections, [expectedSelection]);
-  // 用户主动切换成功后，完整选择同步保存为新会话默认值。
-  assert.deepEqual(savedDefaults, [expectedSelection]);
+  // 切换只影响当前会话；不再保存为新会话默认值
+  // （docs/specs/per-feature-model-binding.md，全局默认模型已移除）。
+  assert.deepEqual(savedDefaults, []);
 });
 
 test("wires TUI effort command into app server state", async () => {
@@ -6531,7 +6527,6 @@ test("reuses one process provider registry across TUI app replacements", async (
           selectionRepositoryDisposals += 1;
           runtimeDisposals += 1;
         },
-        configuredDefaultModelSelection: { providerId: "provider-a", modelId: "model-a" },
         modelSelectionConfigRepository: {
           dispose: () => {
             selectionRepositoryDisposals += 1;
@@ -6552,10 +6547,6 @@ test("reuses one process provider registry across TUI app replacements", async (
       appCreations += 1;
       assert.equal(options?.providerRegistry, providerRegistry);
       assert.equal(options?.providerRuntimeHeadersPort, providerRuntimeHeadersPort);
-      assert.deepEqual(options?.configuredDefaultModelSelection, {
-        providerId: "provider-a",
-        modelId: "model-a",
-      });
       return {
         close: async () => {},
         getLocale: () => "en-US",

@@ -152,6 +152,20 @@ App 不触发身份换代，不归档原 Profile、不新增设备或项目，�
 却共享历史数据库。身份变化文案表达连接目标变化，不把保留数据的重新安装描述为新设备。
 本版本尚未上线，不增加旧版身份丢失恢复或历史重复设备合并。数据克隆仍遵循 §2 的范围约束。
 
+身份确认（「作为新设备使用」）是显式用户意图，同时携带安装授权（2026-12-25）。远端缺安装
+（如数据环境被整目录删除后重连）时，确认动作必须能在同一次连接 flight 内走完
+probe → 下载 release → 安装 → 握手 → 换绑，不允许 needs-install 与 identity-change-pending
+两个等待态互相弹回形成死循环；安装或下载失败按普通连接失败展示，身份保持待确认。
+普通 connect、启动重连等未带安装授权的路径仍停在 needs-install 等待用户确认安装，不换绑。
+
+```text
+[用户入口]                     [同一连接 flight 内的事件顺序（Manager 为 owner）]
+作为新设备使用（确认身份） ──> probe ─> 已安装 ──────────────────────┐
+（confirmIdentityChange 携带 allowInstall）                ─> 未安装 ─> 下载 release ─> installOrUpdate ─┤
+                                                                        ─> ensureDaemon ─> 握手 ─> recordHandshake(confirm=true) ─> 换绑 + online
+普通 connect / 启动重连（无 allowInstall） ──> probe ─> 未安装 ─> needs-install（停在等待安装确认；不换绑）
+```
+
 ### 3.2 workspace 身份的三层结构
 
 SSH 线路身份继续使用 `remote:ssh:<host>:<port>:<username>:<posixPath>`。用户名可含

@@ -10,6 +10,8 @@ import {
   createSharedZCodeCredentialStore,
 } from "@zcode/adapters/auth";
 import { BUILTIN_MODEL_PROVIDER_IDS } from "@zcode/shared";
+import { ModelConfigRules, ProviderConfigMap } from "@zcode/provider";
+import { encodeProviderConfigFile } from "@zcode/provider-node";
 import { createSystemCredentialCipher } from "@zcode/shared/credential-security";
 import { acquireFileLock, atomicWritePrivateTextFile, withFileLock } from "@zcode/shared/node";
 import {
@@ -31,6 +33,16 @@ const TEST_ENV = {
     new URL("../../../../../config/provider/zcode-builtin.json", import.meta.url),
   ),
 };
+
+/** 当前 schema 版本的规范空 Personal Config；种子必须与登录读取的 canonical 形态一致。 */
+function canonicalEmptyPersonalConfig(): string {
+  return JSON.stringify(
+    encodeProviderConfigFile({
+      providers: ProviderConfigMap.empty(),
+      models: ModelConfigRules.empty(),
+    }),
+  );
+}
 
 describe("ZCode CLI login", () => {
   it("没有任何 Standalone 账号凭据时不会误报已配置 Coding Plan", async () => {
@@ -245,15 +257,9 @@ describe("ZCode CLI login", () => {
         ),
       ).toBe("u_1");
       expect(await credentialStore.load(accountProviderCredentialKey)).toBeNull();
-      expect(modelSelectionConfig).toMatchObject({
-        schemaVersion: 1,
-        config: {
-          defaultModelSelection: {
-            providerId: BUILTIN_MODEL_PROVIDER_IDS.zaiIndividualCodingPlan,
-            modelId: "GLM-5.4",
-          },
-        },
-      });
+      // 全局默认模型已移除（docs/specs/per-feature-model-binding.md）：登录只写凭据，
+      // provider_config.json 不落 defaultModelSelection，模型由用户显式选择。
+      expect(modelSelectionConfig.config.defaultModelSelection).toBeUndefined();
 
       // 模拟退出一小时后冷启动：新凭据库和新 resolver 只共享磁盘，不共享登录进程缓存。
       vi.setSystemTime(Date.now() + 3_600_001);
@@ -470,13 +476,7 @@ describe("ZCode CLI login", () => {
         const dir = await mkdtemp(join(tmpdir(), "zcode-manual-login-recovery-"));
         const credentialStore = createSharedZCodeCredentialStore({ baseDir: dir, env: TEST_ENV });
         const personalProviderConfigPath = join(dir, "provider_config.json");
-        const original = JSON.stringify({
-          schemaVersion: 1,
-          config: {
-            providerConfigRules: { providerRules: [] },
-            modelConfigRules: { providerModelRules: [], manualProviderModelRules: [] },
-          },
-        });
+        const original = canonicalEmptyPersonalConfig();
         let entered!: () => void;
         const waiting = new Promise<void>((resolve) => {
           entered = resolve;
@@ -532,13 +532,22 @@ describe("ZCode CLI login", () => {
           }
           await unlock();
           unlock = undefined;
-          expect(await pending).toMatchObject({
-            error: { code: "ZCODE_CREDENTIAL_STORE_CHANGED" },
-          });
-          expect(await readFile(credentialStore.filePath, "utf8")).toBe("{}");
+          // 登录不再写个人配置（docs/specs/per-feature-model-binding.md）：
+          // credential-lock 阶段恢复仍拒绝旧提交；config-lock 阶段只剩一次读取，
+          // 恢复不再构成提交冲突，登录照常完成，且两种情况下配置文件都保持原样。
+          if (pauseAt === "credential-lock") {
+            expect(await pending).toMatchObject({
+              error: { code: "ZCODE_CREDENTIAL_STORE_CHANGED" },
+            });
+            expect(await readFile(credentialStore.filePath, "utf8")).toBe("{}");
+          } else {
+            await expect(pending).resolves.toMatchObject({
+              result: { providerId },
+            });
+          }
           expect(await readFile(personalProviderConfigPath, "utf8")).toBe(original);
           await expect(configureCodingPlanApiKey(options)).resolves.toMatchObject({ providerId });
-          expect(await readFile(personalProviderConfigPath, "utf8")).not.toBe(original);
+          expect(await readFile(personalProviderConfigPath, "utf8")).toBe(original);
         } finally {
           stop?.();
           await unlock?.();
@@ -552,13 +561,7 @@ describe("ZCode CLI login", () => {
         const dir = await mkdtemp(join(tmpdir(), "zcode-login-recovery-"));
         const credentialStore = createSharedZCodeCredentialStore({ baseDir: dir, env: TEST_ENV });
         const personalProviderConfigPath = join(dir, "provider_config.json");
-        const originalConfig = JSON.stringify({
-          schemaVersion: 1,
-          config: {
-            providerConfigRules: { providerRules: [] },
-            modelConfigRules: { providerModelRules: [], manualProviderModelRules: [] },
-          },
-        });
+        const originalConfig = canonicalEmptyPersonalConfig();
         let release!: () => void;
         let entered!: () => void;
         let paused = true;
@@ -666,19 +669,28 @@ describe("ZCode CLI login", () => {
           await unlockConfig?.();
           unlockConfig = undefined;
           const completion = await pending;
-          expect(completion).toMatchObject({
-            error: {
-              code: pauseAt === "config-lock" ? "config_update_failed" : "credential_write_failed",
-              cause: { code: "ZCODE_CREDENTIAL_STORE_CHANGED" },
-            },
-          });
-          expect(await readFile(credentialStore.filePath, "utf8")).toBe("{}");
+          // 登录不再写个人配置（docs/specs/per-feature-model-binding.md）：config-lock
+          // 阶段只剩读取，恢复不再构成提交冲突，旧登录可能以成功收尾但凭据已被
+          // 恢复清空；此处不立即断言凭据，重试登录后重建。其余阶段恢复仍拒绝旧凭据提交。
+          if (pauseAt === "config-lock") {
+            expect(completion).toMatchObject({
+              result: { providerId },
+            });
+          } else {
+            expect(completion).toMatchObject({
+              error: {
+                code: "credential_write_failed",
+                cause: { code: "ZCODE_CREDENTIAL_STORE_CHANGED" },
+              },
+            });
+            expect(await readFile(credentialStore.filePath, "utf8")).toBe("{}");
+          }
           expect(await readFile(personalProviderConfigPath, "utf8")).toBe(originalConfig);
           await expect(loginZCodeCli(options())).resolves.toMatchObject({ providerId });
           expect(await credentialStore.load(SHARED_ZCODE_CREDENTIAL_KEYS.activeProvider)).toBe(
             providerId,
           );
-          expect(await readFile(personalProviderConfigPath, "utf8")).not.toBe(originalConfig);
+          expect(await readFile(personalProviderConfigPath, "utf8")).toBe(originalConfig);
         } finally {
           release();
           await unlockConfig?.();

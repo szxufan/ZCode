@@ -206,10 +206,8 @@ for (const providerId of ["zai", "bigmodel"] as const) {
       null,
     );
     assert.ok(runtime.runtime.registryService.getProvider(configured.providerId)?.models.length);
-    assert.deepEqual(await runtime.modelSelectionConfigRepository.read(), {
-      providerId: configured.providerId,
-      modelId: configured.modelId,
-    });
+    // 登录不再写全局默认模型（docs/specs/per-feature-model-binding.md）。
+    assert.deepEqual(await runtime.modelSelectionConfigRepository.readFeatureSelections(), {});
     if (providerId === "bigmodel")
       assert.equal(await f.store.load(keys.bigmodelRefreshToken), "test-refresh-token");
   });
@@ -367,7 +365,6 @@ test("TUI tells Z.AI users to sign in again after a business API 401", async (t)
   const app = await createZCodeApp({
     env: f.env,
     providerRegistry: runtime.runtime.registryService,
-    configuredDefaultModelSelection: selection,
     providerRuntimeHeadersPort: createStandaloneProviderRuntimeHeadersPort(
       f.store,
       f.env,
@@ -381,7 +378,21 @@ test("TUI tells Z.AI users to sign in again after a business API 401", async (t)
     }),
     sessionStore,
     skipUserConfig: true,
-    runtimeConfig: { mcp: { enabled: false }, workingDirectory: f.env.ZCODE_DATA_BASE_DIR },
+    runtimeConfig: {
+      mcp: { enabled: false },
+      workingDirectory: f.env.ZCODE_DATA_BASE_DIR,
+      // 新会话不再隐式绑定模型（per-feature-model-binding）：显式提交完整选择，
+      // 让发送真正走到业务 401 边界。
+      modelSelection: {
+        ...selection,
+        options: {
+          reasoningLevel:
+            runtime.runtime.registryService
+              .getProvider(selection.providerId)
+              ?.models[0]?.config.optionSpecs.reasoningLevel.values.at(-1) ?? "high",
+        },
+      },
+    },
   });
   t.after(() => app.close());
   const React = await import("react");

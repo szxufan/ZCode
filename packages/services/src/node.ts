@@ -1622,7 +1622,7 @@ export function createLocalServices(options: {
     }),
   });
   const accountProviderRuntimeLog = createServiceLogger("account-provider-runtime");
-  const modelSelectionConfiguredDefaultSource = new NodeModelSelectionConfigRepository({
+  const modelSelectionConfigRepository = new NodeModelSelectionConfigRepository({
     personalRepository: providerConfigRuntime.personalRepository,
   });
   const providerProvisioningSource = createProviderProvisioningSource({
@@ -1667,9 +1667,8 @@ export function createLocalServices(options: {
   const providerRuntime = createProviderRuntimeFromConfigRuntime({
     configRuntime: providerConfigRuntime,
     accountSource: accountProviderConfigSource,
-    modelSelectionConfiguredDefaultSource,
-    disposeModelSelectionConfiguredDefaultSource: () =>
-      modelSelectionConfiguredDefaultSource.dispose(),
+    // 功能绑定是 Personal 文件的字段；Repository 与 Host 生命周期一致，订阅在 ModelSelectionService dispose 时解除。
+    modelSelectionFeatureSelectionsSource: modelSelectionConfigRepository,
     testConnectivity: createProviderSettingsConnectivityTester({
       testModelConnectivity: async (input) => {
         if (!providerConnectivityAgentService) {
@@ -2608,9 +2607,14 @@ export function createLocalServices(options: {
   const gitCommitMessageGenerator = new GitCommitMessageGenerator({
     currentModelProvider: {
       async readCurrentModel() {
-        // Git sidecar 属于目标 Environment；初始模型直接读取同一 Host View，
-        // 不再通过临时 Agent workspace state 反推模型与 reasoning。
-        return (await providerRuntime.modelSelection.getView()).preferredSelection ?? null;
+        // Git sidecar 属于目标 Environment；生成模型读取同一 Host 的功能绑定
+        // featureSelections["git-commit-message"]（spec：per-feature-model-binding），
+        // 未绑定时报 model-unavailable 由 UI 指引到模型设置的「功能模型」分区。
+        return (
+          (await providerRuntime.modelSelection.getView()).featureSelections[
+            "git-commit-message"
+          ] ?? null
+        );
       },
     },
     textGenerator: {

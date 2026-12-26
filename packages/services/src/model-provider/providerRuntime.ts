@@ -21,7 +21,7 @@ import {
   createProviderSettingsService,
   type IModelSelectionService,
   type IProviderSettingsService,
-  type ModelSelectionConfiguredDefaultSource,
+  type ModelSelectionFeatureSelectionsSource,
   type ProviderSettingsConnectivityTester,
 } from "./providerFacadeServices.js";
 import type { ProviderModelDiscoveryClient } from "./openAIModelDiscoveryClient.js";
@@ -41,8 +41,7 @@ export interface ProviderRuntimeDependencies {
   readonly disposeAccountSource?: () => void;
   readonly testConnectivity?: ProviderSettingsConnectivityTester;
   readonly discoverModels?: ProviderModelDiscoveryClient;
-  readonly modelSelectionConfiguredDefaultSource?: ModelSelectionConfiguredDefaultSource;
-  readonly disposeModelSelectionConfiguredDefaultSource?: () => void;
+  readonly modelSelectionFeatureSelectionsSource?: ModelSelectionFeatureSelectionsSource;
 }
 
 interface RefreshableProviderSource<TSnapshot> extends ProviderSource<TSnapshot> {
@@ -75,15 +74,13 @@ export class ProviderRuntime {
   readonly #disposeAccountSource?: () => void;
   readonly #disposeBuiltinRecovery: () => void;
   readonly #modelSelectionRuntime: IModelSelectionService & { dispose(): void };
-  readonly #disposeModelSelectionConfiguredDefaultSource?: () => void;
+
   #startPromise: ReturnType<ProviderRegistryService["start"]> | null = null;
   #disposed = false;
 
   constructor(dependencies: ProviderRuntimeDependencies) {
     this.#configRuntime = dependencies.configRuntime;
     this.#disposeAccountSource = dependencies.disposeAccountSource;
-    this.#disposeModelSelectionConfiguredDefaultSource =
-      dependencies.disposeModelSelectionConfiguredDefaultSource;
     this.configService = this.#configRuntime.configService;
     const accountSource: RefreshableProviderSource<AccountProviderConfigSnapshot> =
       dependencies.accountSource ?? new EmptyAccountProviderConfigSource(this.configService);
@@ -116,7 +113,7 @@ export class ProviderRuntime {
     this.#modelSelectionRuntime = createModelSelectionService(
       createNodeModelSelectionFacade(this.registryService),
       ensureReady,
-      dependencies.modelSelectionConfiguredDefaultSource,
+      dependencies.modelSelectionFeatureSelectionsSource,
     );
     this.modelSelection = this.#modelSelectionRuntime;
   }
@@ -139,7 +136,6 @@ export class ProviderRuntime {
     this.#modelSelectionRuntime.dispose();
     this.registryService.dispose();
     this.#disposeAccountSource?.();
-    this.#disposeModelSelectionConfiguredDefaultSource?.();
     this.#configRuntime.dispose();
   }
 }
@@ -209,7 +205,7 @@ function createSettingsMutationTarget(
 export function createProviderRuntime(options: ProviderRuntimeOptions): ProviderRuntime {
   const { accountSource, testConnectivity, discoverModels, ...configRuntimeOptions } = options;
   const configRuntime = createProviderConfigRuntime(configRuntimeOptions);
-  const modelSelectionConfiguredDefaultSource = new NodeModelSelectionConfigRepository({
+  const modelSelectionConfigRepository = new NodeModelSelectionConfigRepository({
     personalRepository: configRuntime.personalRepository,
   });
   return createProviderRuntimeFromConfigRuntime({
@@ -217,9 +213,7 @@ export function createProviderRuntime(options: ProviderRuntimeOptions): Provider
     accountSource,
     testConnectivity,
     discoverModels,
-    modelSelectionConfiguredDefaultSource,
-    disposeModelSelectionConfiguredDefaultSource: () =>
-      modelSelectionConfiguredDefaultSource.dispose(),
+    modelSelectionFeatureSelectionsSource: modelSelectionConfigRepository,
   });
 }
 

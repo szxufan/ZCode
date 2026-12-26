@@ -138,6 +138,7 @@ export {
 } from "./zcode-agent/zcodeAgentErrors.js";
 export {
   AGENT_PROMPT_DRAFT_EMPTY_OUTPUT_CODE,
+  AGENT_PROMPT_DRAFT_MODEL_UNBOUND_CODE,
   AGENT_PROMPT_DRAFT_WORKSPACE_REQUIRED_CODE,
 } from "./zcode-agent/agentPromptDraft.js";
 export {
