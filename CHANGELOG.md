@@ -1,5 +1,20 @@
 # Changelog
 
+## [4.8.0](https://github.com/szxufan/ZCode/compare/v4.7.0...v4.8.0) (2026-12-26)
+
+### Features
+
+* **ui:** / 面板按项目级优先分组展示 ([2a39a84](https://github.com/szxufan/ZCode/commit/2a39a846385887bf69be818e3081d11f2c0bf69c))
+  * 协议：ZCodeSlashCommand 与 v4 WorkspaceSlashCommand 新增可选 scope，
+  * UI：过滤后稳定分桶保持组内匹配评分序；子代理插件与内置合并展示；
+  * i18n 10 locale 新增子组标题；spec、单测（分桶/透传/CLI 映射/刷新路径）、
+
+* **ui:** 文件预览文本/代码视图支持划词引用 ([09430bf](https://github.com/szxufan/ZCode/commit/09430bf3cbe4eb7f12999d67fc88c7b0f278d13a))
+  * 行号取 @pierre/diffs 行元素 data-line 并按 firstLineNumber 偏移为文件行号；
+  * 新增 CodeSelectionReference（contentType "code"），去重键含行号区间，
+  * 新增 CodeSelectionTooltip 复用既有 useTextSelection/SelectionActionMenu/
+  * spec 先行：docs/chat/markdown-preview-selection.md CPS 节 + catalog/
+
 ## [4.7.0](https://github.com/szxufan/ZCode/compare/v4.6.0...v4.7.0) (2026-12-26)
 
 ### Features
