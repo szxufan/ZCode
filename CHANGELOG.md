@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.7.0](https://github.com/szxufan/ZCode/compare/v4.6.0...v4.7.0) (2026-12-26)
+
+### Features
+
+* **model-provider:** 按功能绑定模型，移除全局默认模型 ([2605c1c](https://github.com/szxufan/ZCode/commit/2605c1c74d9ac143c78f435328bea7b2cd683505))
+  * 新增 FeatureId 功能绑定存储（provider_config.json featureModelSelections，codec v1→v2 迁移，物理删除 preferredSelection）
+  * 模型设置页新增「功能模型」分区卡片；git-commit-message / agent-prompt-draft / app-control-session 未绑定时稳定报错并指引绑定
+  * 主会话改为 Composer 显式选择 + per-workspace Recent；定时任务 per-automation 必填；Bots 草稿态显示 -，首发要求配置
+  * 同步 spec（docs/specs/per-feature-model-binding.md）、架构策略、文档与 e2e 辅助
+
 ## [4.6.0](https://github.com/szxufan/ZCode/compare/v4.5.0...v4.6.0) (2026-12-17)
 
 ### Features
