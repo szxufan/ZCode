@@ -132,6 +132,135 @@ export async function clickSelectionAction(
   );
 }
 
+/**
+ * 代码预览（CodeContent 包裹的 @pierre/diffs open Shadow DOM）里程序化划选两段标记之间的文本，
+ * 合成 composed mouseup 冒泡到 light DOM 监听根触发划词浮层；返回选区文本与行号区间。
+ */
+export async function selectCodePreviewRange(
+  startText: string,
+  endText: string,
+): Promise<{ text: string; lineStart: number; lineEnd: number }> {
+  return browser.execute(
+    (start: string, end: string) => {
+      const wrapper = document.querySelector("[data-code-preview-content]");
+      if (!wrapper) throw new Error("缺少代码预览容器");
+      const roots: ParentNode[] = [wrapper];
+      const collectShadowRoots = (root: ParentNode) => {
+        for (const element of Array.from(root.querySelectorAll("*"))) {
+          if (element instanceof HTMLElement && element.shadowRoot) {
+            roots.push(element.shadowRoot);
+            collectShadowRoots(element.shadowRoot);
+          }
+        }
+      };
+      collectShadowRoots(wrapper);
+      const locate = (target: string) => {
+        for (const root of roots) {
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const value = node.textContent ?? "";
+            const offset = value.indexOf(target);
+            if (offset >= 0) return { node, start: offset, end: offset + target.length };
+          }
+        }
+        throw new Error(`代码预览缺少选区文本: ${target}`);
+      };
+      const first = locate(start);
+      const last = locate(end);
+      const range = document.createRange();
+      range.setStart(first.node, first.start);
+      range.setEnd(last.node, last.end);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      // mouseup 必须带 composed 才能从 Shadow DOM 内冒泡到 light DOM 的浮层监听根。
+      (last.node.parentElement ?? wrapper).dispatchEvent(
+        new MouseEvent("mouseup", { bubbles: true, composed: true }),
+      );
+      const lineOf = (node: Node) => {
+        const line = Number(node.parentElement?.closest("[data-line]")?.getAttribute("data-line"));
+        if (!Number.isFinite(line)) throw new Error("选区端点缺少 data-line 行元素");
+        return line;
+      };
+      const startLine = lineOf(first.node);
+      const endLine = lineOf(last.node);
+      return {
+        text: selection.toString(),
+        lineStart: Math.min(startLine, endLine),
+        lineEnd: Math.max(startLine, endLine),
+      };
+    },
+    startText,
+    endText,
+  );
+}
+
+/** 代码预览里划选单段标记的便捷入口。 */
+export async function selectCodePreviewText(
+  text: string,
+): Promise<{ text: string; lineStart: number; lineEnd: number }> {
+  return selectCodePreviewRange(text, text);
+}
+
+/**
+ * 真实 pointer 在代码预览行号槽上从 fromLine 拖到 toLine（行评论入口手势），
+ * 返回拖选后的原生选区文本：行号槽按下被引擎 preventDefault，预期为空且不弹划词浮层。
+ */
+export async function dragCodePreviewGutterLines(
+  fromLine: number,
+  toLine: number,
+): Promise<string> {
+  const position = await browser.execute(
+    (start: number, end: number) => {
+      const wrapper = document.querySelector("[data-code-preview-content]");
+      if (!wrapper) throw new Error("缺少代码预览容器");
+      const roots: ParentNode[] = [wrapper];
+      const collectShadowRoots = (root: ParentNode) => {
+        for (const element of Array.from(root.querySelectorAll("*"))) {
+          if (element instanceof HTMLElement && element.shadowRoot) {
+            roots.push(element.shadowRoot);
+            collectShadowRoots(element.shadowRoot);
+          }
+        }
+      };
+      collectShadowRoots(wrapper);
+      const gutterCell = (line: number) => {
+        for (const root of roots) {
+          const cell = root.querySelector(`[data-column-number="${line}"]`);
+          if (cell) return cell.getBoundingClientRect();
+        }
+        throw new Error(`代码预览缺少行号槽单元格: ${line}`);
+      };
+      const first = gutterCell(start);
+      const last = gutterCell(end);
+      return {
+        x1: Math.round(first.left + first.width / 2),
+        y1: Math.round(first.top + first.height / 2),
+        x2: Math.round(last.left + last.width / 2),
+        y2: Math.round(last.top + last.height / 2),
+      };
+    },
+    fromLine,
+    toLine,
+  );
+  await browser.execute(() => window.getSelection()?.removeAllRanges());
+  await browser.performActions([
+    {
+      type: "pointer",
+      id: "code-preview-gutter-drag",
+      parameters: { pointerType: "mouse" },
+      actions: [
+        { type: "pointerMove", x: position.x1, y: position.y1, duration: 0 },
+        { type: "pointerDown", button: 0 },
+        { type: "pointerMove", x: position.x2, y: position.y2, duration: 200 },
+        { type: "pointerUp", button: 0 },
+      ],
+    },
+  ]);
+  await browser.releaseActions();
+  return browser.execute(() => window.getSelection()?.toString() ?? "");
+}
+
 /** 在批注浮层里用真实键盘输入批注。 */
 export async function typeSelectionComment(comment: string): Promise<void> {
   const input = await $("[data-conversation-selection-comment-input]");

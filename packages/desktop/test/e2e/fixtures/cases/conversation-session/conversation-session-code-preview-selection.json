@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "caseName": "conversation-session-code-preview-selection",
+  "spec": "./test/e2e/conversation-session/presentation/conversation-session-code-preview-selection.test.ts",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/conversation-session/conversation-session-code-preview-selection.json"
+  ],
+  "fileFixtures": [],
+  "requests": [
+    {
+      "id": "code-preview-selection-parent",
+      "kind": "main",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "父任务仅用于验证文本/代码视图选区引用，响应固定正文，不执行工具。"
+    }
+  ]
+}

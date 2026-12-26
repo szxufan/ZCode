@@ -371,6 +371,9 @@ export interface TurnInputIntentMetadata {
     comment?: string;
     /** 选区来自子 agent 输出时的 agent 类型。 */
     agent?: string;
+    /** 文本/代码视图选区的行号区间（含两端），与 shared conversationQuoteSchema 同步。 */
+    lineStart?: number;
+    lineEnd?: number;
   }>;
   inputOrigin?: "desktop" | "mobile";
   botGroupSource?: {

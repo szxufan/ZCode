@@ -4360,6 +4360,8 @@ P01 投影复审：auto 路径先完成两轮历史，使用受控压缩响应�
 
 MPS09 发送证据加强：E2E 从真实 provider 请求的 user 文本提取 userselect JSON，精确断言唯一引用等于 `{path: filePath, text: marker}`，拒绝缺失、错误路径、选段变化和额外内部字段；不以整份证据中出现文件名作为通过依据。
 
+CPS 文本/代码视图选区（2026-12-26，pending，Windows 实跑通过待转正）：新增 `conversation-session/presentation/manual-review/pending/conversation-session-code-preview-selection.test.ts`，覆盖 catalog CPS01/02/03 的桌面路径（.txt 拖选添加引用、chip 含路径、发送载荷断言 path/lineStart/lineEnd/text、同行号去重与不同行号不去重）与 CPS05 的行评论共存（行号槽拖选不弹浮层、正文拖选不触发行评论）。Shadow DOM 内拖选由 `helpers/conversation-selection-comment.ts` 的 `selectCodePreviewRange` / `dragCodePreviewGutterLines` 支撑。CPS04/06/07 的关闭、门控与范围排除沿用既有单测与本次新增单测（mermaid/无 target/textarea 端点排除、Markdown 普通正文回归），code-review 只读视图待人工评审补充。全部 pending，完成人工确认与 case-local replay 后再晋升 covered；规范见 `docs/chat/markdown-preview-selection.md` CPS 节。
+
 Todo103 来源说明：以下 MSEL/PLUS/SHARE 的既有运行 ID 与覆盖状态描述固定 staging 的证据；本次整合验证单独记录在 Todo103 账本，不能据历史数字免除候选回归。上方 BG45 的 Pro 记录也属于 merge 前 checkpoint，不代表完整候选已通过。
 
 ## Mention 原生选区（MSEL）

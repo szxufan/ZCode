@@ -175,17 +175,28 @@ export function ConversationSelectionReferenceChip({
               {reference.path || isConversationSelectionReference(reference) ? (
                 <div className="mt-0.5 break-words text-ui-sm text-foreground-subtlest">
                   {reference.path ? (
-                    reference.path
-                  ) : isConversationSelectionReference(reference) &&
-                    reference.contentType === "markdown" ? (
-                    reference.sourceTitle
-                  ) : isConversationSelectionReference(reference) &&
-                    reference.contentType !== "markdown" ? (
-                    <>
-                      {intl.formatMessage({ id: `chat.selections.type.${reference.contentType}` })}{" "}
-                      · #{reference.sourceRowId}
-                      {reference.agent ? ` · ${reference.agent}` : null}
-                    </>
+                    // 代码视图选段详情附行号区间（路径:起-止行），其余文件引用保持纯路径。
+                    reference.lineStart != null && reference.lineEnd != null ? (
+                      `${reference.path}:${reference.lineStart}-${reference.lineEnd}`
+                    ) : (
+                      reference.path
+                    )
+                  ) : isConversationSelectionReference(reference) ? (
+                    reference.contentType === "markdown" || reference.contentType === "code" ? (
+                      reference.lineStart != null && reference.lineEnd != null ? (
+                        `${reference.sourceTitle}:${reference.lineStart}-${reference.lineEnd}`
+                      ) : (
+                        reference.sourceTitle
+                      )
+                    ) : (
+                      <>
+                        {intl.formatMessage({
+                          id: `chat.selections.type.${reference.contentType}`,
+                        })}{" "}
+                        · #{reference.sourceRowId}
+                        {reference.agent ? ` · ${reference.agent}` : null}
+                      </>
+                    )
                   ) : null}
                 </div>
               ) : reference.agent ? (

@@ -1829,7 +1829,7 @@ function ConversationComposerImpl({
           ...(currentConversationSelections.length
             ? {
                 conversationQuotes: currentConversationSelections.map(
-                  ({ text, path, senderName, senderId, messageId, sentAt, comment, agent }) => ({
+                  ({
                     text,
                     path,
                     senderName,
@@ -1838,6 +1838,19 @@ function ConversationComposerImpl({
                     sentAt,
                     comment,
                     agent,
+                    lineStart,
+                    lineEnd,
+                  }) => ({
+                    text,
+                    path,
+                    senderName,
+                    senderId,
+                    messageId,
+                    sentAt,
+                    comment,
+                    agent,
+                    lineStart,
+                    lineEnd,
                   }),
                 ),
               }

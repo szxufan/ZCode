@@ -21,6 +21,7 @@
 - comment preview 只在当前 renderer 生命周期内保存；刷新窗口或重启应用后不会恢复。
 - 发送 prompt 时，复用 `codeCommentContext` 中的结构化 prompt 工具拼接上下文；跨项目 comment 使用来源 workspace 信息做 preview 清理，不使用当前 composer 的 workspace 过滤添加事件。
 - 添加 comment 按钮继续使用 `@pierre/diffs` 内建 gutter utility 与 `onGutterUtilityClick`，tooltip 仅通过 Shadow DOM 内 unsafeCSS 和 `title` / `aria-label` 增强，不切换到自定义 `renderGutterUtility`，避免破坏拖拽选择多行范围。
+- 与文件预览划词菜单共存（2026-12-26）：行号槽按下/拖选仍是行评论入口（引擎 preventDefault）；代码正文拖选弹出「添加到当前任务 / 在辅助对话中提问」划词浮层（规范见 `docs/chat/markdown-preview-selection.md` CPS 节，引用带行号区间）。两条交互互不触发。
 
 ## 布局说明
 

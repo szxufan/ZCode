@@ -232,6 +232,33 @@ describe("structured conversation quotes", () => {
     expect(batch).not.toContain('"refId"');
     expect(batch).not.toContain('"targetId"');
   });
+  it("keeps file selection line ranges in model input and persisted intent", () => {
+    const conversationQuotes = [
+      { text: "selected lines", path: "/tmp/notes.txt", lineStart: 2, lineEnd: 4 },
+    ];
+    const model = withConversationQuotes("解释这段", conversationQuotes);
+    expect(model).toContain(JSON.stringify(conversationQuotes));
+    for (const state of ["queued", "drained"] as const) {
+      expect(
+        buildPersistedConversationInputIntent(
+          model,
+          {
+            kind: "sendText",
+            text: "解释这段",
+            conversationQuotes,
+            sourceCommandId: "c",
+            queueItemId: "q",
+            clientId: "desktop",
+            admissionSeq: 1,
+            admittedAt: 1,
+            requestedDelivery: "queue",
+            admittedDelivery: "queue",
+          },
+          state,
+        ),
+      ).toMatchObject({ text: "解释这段", conversationQuotes });
+    }
+  });
   it("leaves plain input unchanged", () => {
     expect(withConversationQuotes("hello", [])).toBe("hello");
   });

@@ -48,12 +48,38 @@ export interface MarkdownSelectionReference extends ConversationSelectionText {
   sourceTitle: string;
 }
 
-export type ConversationSelectionReference = MessageSelectionReference | MarkdownSelectionReference;
+/**
+ * 文本/代码视图（CodeContent 正文）的选区引用。行号区间经 ConversationSelectionText
+ * 携带（可选），去重键参与行号；其余语义与 markdown 引用一致。
+ */
+export interface CodeSelectionReference extends ConversationSelectionText {
+  id: string;
+  contentType: "code";
+  sourceKey: string;
+  sourceTitle: string;
+}
+
+export type ConversationSelectionReference =
+  | MessageSelectionReference
+  | MarkdownSelectionReference
+  | CodeSelectionReference;
 
 export interface MarkdownSelectionTarget {
   sessionId: string | null;
   workspaceKey: string;
   draftScopeKey?: string;
+}
+
+/** 消息来源的引用（带 row/anchor 定位）；markdown/代码视图的文件引用返回 false。 */
+export function isMessageSelectionReference(
+  reference: ConversationSelectionReference,
+): reference is MessageSelectionReference {
+  return (
+    reference.contentType === "user" ||
+    reference.contentType === "assistant" ||
+    reference.contentType === "reasoning" ||
+    reference.contentType === "tool"
+  );
 }
 
 export type ConversationSelectionDisplayReference =
@@ -78,7 +104,7 @@ export type ConversationSelectionAppendResult =
   | { ok: false; reason: ConversationSelectionLimitReason };
 
 const ADD_EVENT = "zcode:conversation-selection-add";
-const USER_SELECT_KEYS = new Set(["text", "path", "comment", "agent"]);
+const USER_SELECT_KEYS = new Set(["text", "path", "comment", "agent", "lineStart", "lineEnd"]);
 const USER_SELECT_BLOCK_PATTERN = /(?:\n\n)?# userselect:\n```userselect\n([\s\S]*?)\n```\s*$/;
 const LEGACY_BLOCK_PATTERN =
   /(?:\n\n)?# Conversation selections:\n```zcode-conversation-selections\n([\s\S]*?)\n```\s*$/;
@@ -166,7 +192,10 @@ export function clearConversationSelectionReferenceLimitReason(
 }
 
 export function createConversationSelectionReference(
-  input: Omit<MessageSelectionReference, "id"> | Omit<MarkdownSelectionReference, "id">,
+  input:
+    | Omit<MessageSelectionReference, "id">
+    | Omit<MarkdownSelectionReference, "id">
+    | Omit<CodeSelectionReference, "id">,
 ): ConversationSelectionReference {
   return { ...input, id: createUuid() };
 }
@@ -176,6 +205,16 @@ export function getConversationSelectionDedupeKey(
 ): string {
   if (reference.contentType === "markdown") {
     return ["markdown", reference.sourceKey, reference.text].join("\0");
+  }
+  if (reference.contentType === "code") {
+    // 同源同文但行号区间不同是两次不同的引用，只有同行号区间才去重。
+    return [
+      "code",
+      reference.sourceKey,
+      reference.lineStart ?? "",
+      reference.lineEnd ?? "",
+      reference.text,
+    ].join("\0");
   }
   return [
     reference.sourceSessionId,
@@ -222,12 +261,15 @@ export function parsePromptConversationSelections(text: string): {
   if (userSelectMatch) {
     return parseConversationSelectionBlock(text, userSelectMatch, (value) => {
       if (!isConversationSelectionText(value)) return null;
-      // 与发送合同一致，历史保留文件路径、评论与 agent 来源，普通对话继续只恢复正文。
+      // 与发送合同一致，历史保留文件路径、行号区间、评论与 agent 来源，普通对话继续只恢复正文。
       return {
         ...(value.path ? { path: value.path } : {}),
         text: value.text,
         ...(value.agent ? { agent: value.agent } : {}),
         ...(value.comment ? { comment: value.comment } : {}),
+        ...(value.lineStart != null && value.lineEnd != null
+          ? { lineStart: value.lineStart, lineEnd: value.lineEnd }
+          : {}),
       };
     });
   }
@@ -297,6 +339,20 @@ export function getConversationSelectionAddEventName(): string {
   return ADD_EVENT;
 }
 
+function isPositiveLineNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+/** 可选行号区间：要么缺省，要么成对出现且均为正整数；与 conversationQuoteSchema 约束一致。 */
+function isValidOptionalLineRange(lineStart: unknown, lineEnd: unknown): boolean {
+  const hasStart = lineStart !== undefined;
+  const hasEnd = lineEnd !== undefined;
+  return (
+    hasStart === hasEnd &&
+    (!hasStart || (isPositiveLineNumber(lineStart) && isPositiveLineNumber(lineEnd)))
+  );
+}
+
 function isConversationSelectionText(value: unknown): value is ConversationSelectionText {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const candidate = value as Partial<ConversationSelectionText>;
@@ -306,6 +362,8 @@ function isConversationSelectionText(value: unknown): value is ConversationSelec
       (typeof candidate.path === "string" && candidate.path.trim().length > 0)) &&
     (!("comment" in value) || typeof candidate.comment === "string") &&
     (!("agent" in value) || typeof candidate.agent === "string") &&
+    // 行号区间必须成对出现且为正整数；只有其中一个或非法数值视为非法结构，整块按无效处理。
+    isValidOptionalLineRange(candidate.lineStart, candidate.lineEnd) &&
     Object.keys(value).every((key) => USER_SELECT_KEYS.has(key))
   );
 }
@@ -315,12 +373,13 @@ export function isConversationSelectionReference(
 ): value is ConversationSelectionReference {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<ConversationSelectionReference>;
-  if (candidate.contentType === "markdown") {
+  if (candidate.contentType === "markdown" || candidate.contentType === "code") {
     return (
       typeof candidate.id === "string" &&
       typeof candidate.text === "string" &&
       typeof candidate.sourceKey === "string" &&
-      typeof candidate.sourceTitle === "string"
+      typeof candidate.sourceTitle === "string" &&
+      isValidOptionalLineRange(candidate.lineStart, candidate.lineEnd)
     );
   }
   return (
@@ -353,7 +412,9 @@ export function retainSelectionCommentsWithLiveSource(
   if (windowStart === null && rows.firstRowId !== null) return references;
   const next = references.filter(
     (reference) =>
+      // 文件类引用（markdown/代码视图）不挂在消息行上，rewind 不删除。
       reference.contentType === "markdown" ||
+      reference.contentType === "code" ||
       !reference.comment?.trim() ||
       reference.sourceSessionId !== sourceSessionId ||
       (windowStart !== null && reference.sourceRowId < windowStart) ||
@@ -434,7 +495,7 @@ export function recordSentConversationSelections(
   references: readonly ConversationSelectionReference[],
 ): void {
   const anchored = references.filter(
-    (reference) => reference.contentType !== "markdown" && reference.anchor,
+    (reference) => isMessageSelectionReference(reference) && reference.anchor,
   );
   if (anchored.length === 0) return;
   const key = referenceScopeKey(sessionId, workspaceKey);

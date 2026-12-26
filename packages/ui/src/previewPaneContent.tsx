@@ -285,6 +285,13 @@ export function PreviewPaneContent({
         onDeleteCodeComment={onDeleteCodeComment}
         onScroll={onScroll}
         scrollContainerRef={scrollContainerRef}
+        selectionTarget={markdownSelectionTarget}
+        sourceKey={
+          source.path ??
+          JSON.stringify([source.title, source.type === "text" ? source.content : ""])
+        }
+        sourceTitle={source.path ?? source.title}
+        sourcePath={source.path}
       />
     );
   }
@@ -514,6 +521,10 @@ export function PreviewPaneContent({
       codeTheme={codeTheme}
       theme={theme}
       wrapLongLines={wrapLongLines}
+      selectionTarget={markdownSelectionTarget}
+      sourceKey={source.path ?? source.title}
+      sourceTitle={source.path ?? source.title}
+      sourcePath={source.path}
       comments={codeReviewProjection?.inlineComments ?? codeComments}
       topComment={codeReviewProjection?.topComment}
       topCommentShowRange={false}

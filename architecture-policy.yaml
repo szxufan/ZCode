@@ -2692,3 +2692,7 @@ exceptions:
     rule: unmanaged-new-file
     paths: [packages/ui/src/store/customCommandCatalogStore.ts]
     reason: 输入框内展开自定义命令（docs/specs/composer-custom-command-inline-expansion.md）的客户端命令目录：commandsService.list 的派生缓存，按 workspace 身份分桶，只由设置页改动与数据同步推送失效、由 SessionPane 重新加载。命令事实仍唯一归命令文件与 commandsService，Agent 广播目录的所有者不变，不新增协议通道或写入路径；纯函数放在既有的 packages/ui/src/lib/slashCommands.ts，接管整个 ui 未受管模块不在本次范围内。
+  - id: code-preview-selection-tooltip-new-files
+    rule: unmanaged-new-file
+    paths: [packages/ui/src/lib/shadowDomTraversal.ts, packages/ui/src/v4/CodeSelectionTooltip.tsx]
+    reason: 文本/代码视图划词菜单（docs/chat/markdown-preview-selection.md「文本/代码视图选区（CPS）」节）：shadowDomTraversal 是跨 open Shadow DOM 的纯归属判断，CodeSelectionTooltip 复用既有 useTextSelection / SelectionActionMenu / selectionSideChatRuntime 三件套挂在 CodeContent 上，引用仍走既有 conversationSelectionReference scope；不新增 owner、协议、状态或写入路径，接管整个 ui 未受管模块不在本次范围内。

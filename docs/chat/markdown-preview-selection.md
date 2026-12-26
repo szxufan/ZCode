@@ -1,8 +1,8 @@
-# Markdown 预览选区引用
+# 文件预览选区引用
 
 ## 产品行为
 
-Markdown Preview（文件 `.md` / `.markdown` 或直接传入的 Markdown 文本）的预览正文支持鼠标、键盘和触控选区。非空合法选区展示「添加到当前任务」，点击后把选中文字加入当前主任务的待发送引用，保留草稿、不自动发送。同时提供「在辅助对话中提问」，源码视图继续使用现有代码交互。
+Markdown Preview（文件 `.md` / `.markdown` 或直接传入的 Markdown 文本）的预览正文支持鼠标、键盘和触控选区。非空合法选区展示「添加到当前任务」，点击后把选中文字加入当前主任务的待发送引用，保留草稿、不自动发送。同时提供「在辅助对话中提问」。文本/代码视图（`.txt`、源码文件、Markdown「源码」模式与 code-review 只读视图）同样提供这两个动作，见文末「文本/代码视图选区（CPS）」。
 
 当前主任务尚未创建 session 时，引用进入该工作区 draft scope。引用复用对话引用 chip、删除、原子限额与发送序列化：单条最多 8,000 字符、总计 16,000 字符，条数不设上限；重复来源和文字不重复添加。Markdown 来源明确记录文件路径或文本预览身份，不伪造消息 row/session；发送复用 userselect 块：文件选段包含 path/text，无路径文本与对话选段仅含 text。
 
@@ -99,3 +99,43 @@ MPS09 发送证据加强：E2E 从真实 provider 请求的 user 文本提取 us
 用户确认转正后，已通过 promote dry run/apply 与覆盖率准入审计，正式路径为 `packages/desktop/test/e2e/conversation-session/presentation/conversation-session-markdown-preview-selection.test.ts`。独立 common + case-local 回放通过（`desktop-e2e-20260904042625480-p37746-25eba58058f16338`），默认回放通过（`desktop-e2e-20260904042658298-p39023-d345d8e8f357eb39`）。fixture check、E2E typecheck、typecheck、lint 通过，lint 为既有 40 条 warning。
 
 准入审计发现既有 assistant-preview-cards 与 hooks-lifecycle 的 manifest 顺序/说明和 provider fixture 不一致，已按 provider fixture 机械同步，未改响应或测试行为。按用户要求不加入 Docker 验证集，未执行 Docker 准入；此前 pending 记录为历史状态，以本节为准。
+
+## 文本/代码视图选区（CPS，2026-12-26）
+
+范围扩展（用户确认）：预览面板的文本/代码视图同样提供划词菜单——`.txt`、源码文件（含 SVG 源码模式）、Markdown「源码」模式与 code-review 只读视图的 CodeContent 正文，选中文字后展示「添加到当前任务」「在辅助对话中提问」。本节取代上文旧边界「源码视图继续使用现有代码交互」；行评论交互保持不变（共存规则见下）。
+
+- 复用 MPS 既有语义：引用 chip、删除、单条 8,000 / 总计 16,000 字符原子限额、workspaceIdentity 匹配（MPS05 隔离）、draft/任务 scope 路由、辅助对话门控（MPS06/MPS07）全部沿用，不另建通道。
+- 引用内容：path + text + 行号区间。行号取选区两端点所在行的 `data-line`（`@pierre/diffs` 行元素属性，从 1 起的显示行号），加上 `firstLineNumber - 1` 偏移得到文件行号，按 min/max 规整为 lineStart/lineEnd；解析不到行号（属性缺失等）时省略行号，仅 path/text；无路径文本仅 text。
+- 发送序列化：userselect 项在文件选段基础上追加可选 lineStart/lineEnd（`conversationQuoteSchema` 向后兼容扩展，旧端忽略）；`lineStart` 与 `lineEnd` 必须成对出现（协议 schema 与 UI 解析校验一致，非正整数/单侧行号视为非法）；chip 详情展示 `路径:起-止行`，折叠 pill 沿用文件名逻辑。
+- 去重：同源同文且同行号区间才去重；不同行号区间视为不同引用。
+- 端点合法性：两端点必须落在同一 code viewer 正文内（跨 open Shadow DOM 的包含判断）；空白、按钮/输入控件（行评论草稿 textarea、行号槽按钮）拒绝；滚动、Escape、折叠选区、切换文件、正文/主题/字号/换行/行号显示/首行行号更新、任务/工作区切换或隐藏预览后关闭浮层。虚拟化窗口外的文本天然不可选，选区限于可视 DOM。
+- 与行评论共存：行号槽按下拖选仍是行评论交互（引擎 preventDefault，不产生划词浮层）；正文拖选只出划词浮层，不触发行评论；二者互不干扰。
+- 覆盖面排除：mermaid 图形视图、Markdown 渲染正文与消息里的内嵌代码块、patch/diff 视图不在范围；Markdown 渲染正文的包含判断保持 `root.contains` 原样，内嵌代码块渲染在 CodeViewer 的 Shadow DOM 内，`root.contains` 不跨 shadow 边界，因此仍不弹浮层。
+
+```text
+AnimatedSidePanePanel (activeTaskId + workspaceKey)
+  -> PreviewPane -> CodeContent（wrapper rootRef -> CodeSelectionTooltip）
+                     -> reference scope[workspaceKey, taskId | draft]
+                        -> Composer draft + reference chips（同 MPS 通道）
+```
+
+验收合同：
+
+- CPS01：文本/代码视图选中正文后添加，保留草稿、正确 chip（路径:起-止行）、可删除、不自动发送。
+- CPS02：引用带 path/text/行号区间；行号缺失时省略；无路径文本仅 text；发送 userselect 项含 lineStart/lineEnd。
+- CPS03：同源同文同行号区间去重；不同行号区间不去重；限额沿用并原子拒绝。
+- CPS04：跨控件/空白/跨正文选区拒绝；滚动、Escape、源或目标变化清除浮层；主题/字号/换行/内容更新重置浮层。
+- CPS05：行号槽拖选不弹划词浮层；正文拖选不触发行评论；行评论草稿 textarea 内选区不弹浮层。
+- CPS06：辅助动作沿用 MPS06/MPS07；identity 隔离沿用 MPS05。
+- CPS07：覆盖 .txt/源码/Markdown 源码模式/code-review 只读视图；mermaid、内嵌代码块、patch/diff 不提供。
+
+新增桌面 E2E 先入 manual-review/pending，fixture 的 `spec` 指向 canonical 正式目标路径；单测覆盖 shadow 包含判断、行号解析（含 firstLineNumber 偏移）、引用构造与去重、chip 详情展示与 Markdown 普通正文回归。
+
+### CPS 验证记录（2026-12-26）
+
+- 单测 18 条通过（`packages/ui/test/codePreviewSelection.test.ts` 12 条 + `codePreviewSelectionSerialization.test.ts` 6 条）：isNodeWithinRoot 跨 shadow 边界、跨行/无行号选区引用构造、firstLineNumber 非 1 时的文件行号偏移、textarea 端点排除、mermaid 与无 target 排除、Markdown 普通正文回归、chip 详情（路径:起-止行 / 无路径 sourceTitle:起-止行 / 无行号纯路径）、同行号去重/不同行号不去重、userselect 序列化与解析往返（含单侧行号拒绝）、非正整数/非整数行号拒绝、协议 schema 行号成对约束、code 引用非法行号校验、rewind 保留。jsdom 的 Selection 无法持有 shadow 内 Range（已实测 addRange 被丢弃），组件级用例用同构 light DOM 行结构驱动；真实 shadow 选区由 E2E 覆盖；Markdown 内嵌代码块不弹浮层由 `root.contains` 不跨 shadow 边界保证（平台行为，未单测）。
+- CLI 定向单测 9 条通过（`apps/zcode-cli/packages/core/tests/conversation-quotes.test.ts`）：新增行号区间经 `withConversationQuotes` 进入模型输入并在持久化 intent 中保留；`TurnInputIntentMetadata["conversationQuotes"]` 类型已同步 `lineStart` / `lineEnd`；`@zcode/contracts` build 与 `@zcode/core` typecheck 通过（CLI 根 `turbo run typecheck` 因本机未安装 turbo 不可用，改跑受影响包）。
+- Windows Desktop E2E 通过（pending，未转正）：`conversation-session-code-preview-selection.test.ts` 2 用例——CPS01/02/03（拖选添加、chip、同行号去重、发送载荷精确断言 `{path, lineStart, lineEnd, text}`）与 CPS05（行号槽拖选不弹浮层、正文拖选不触发行评论）。run `desktop-e2e-20261226145053564-p17144-ff4be84b853a899a`；case-local fixture `fixtures/upstream/conversation-session/conversation-session-code-preview-selection.json`。
+- `pnpm typecheck`、`pnpm lint`（0 错误，533 条既有 warning，无新增）、`pnpm architecture:check --changed`（0 违规，新文件已登记 unmanaged-new-file 例外）通过；`oxfmt --check` 对本次改动内容无差异（Windows 本地 core.autocrlf 检出为 CRLF 会报换行差异，`ConversationComposer.tsx` 存在既有非本次改动格式差异）。
+- `pnpm audit:conversation-session-coverage`：新增 fixture 的 canonical spec 校验通过；仍报既有 `queue-edit-freeze-mobile.test.ts` 缺失与覆盖矩阵统计差异（126/127），另有既有两个 planning pending fixture 的 spec 路径被拒，均非本次引入。
+- 待补：code-review 只读视图与 CPS06 辅助对话入口的桌面 E2E、人工评审转正流程；手机真机与浅色主题目视沿用 MPS 待补范围。

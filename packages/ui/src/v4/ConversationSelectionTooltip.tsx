@@ -24,6 +24,7 @@ import type { ConversationRow } from "@zcode/shared/zcode-protocol-v4";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   createConversationSelectionReference,
+  isMessageSelectionReference,
   setHoveredConversationAnnotation,
   subscribeConversationSelectionEdit,
   subscribeHoveredConversationAnnotation,
@@ -259,7 +260,7 @@ export function ConversationSelectionTooltip({
     // 编号按保留下来的顺序重排，只用于区分灰色标记之间的先后。
     const latestSent = new Map<string, AnnotationMarkItem>();
     for (const reference of sent) {
-      if (reference.contentType === "markdown" || !reference.anchor) continue;
+      if (!isMessageSelectionReference(reference) || !reference.anchor) continue;
       if (reference.sourceSessionId !== sourceSessionId) continue;
       const item: AnnotationMarkItem = {
         id: `sent:${reference.id}`,
@@ -279,7 +280,7 @@ export function ConversationSelectionTooltip({
     }));
     const current: AnnotationMarkItem[] = [];
     references.forEach((reference, index) => {
-      if (reference.contentType === "markdown" || !reference.anchor) return;
+      if (!isMessageSelectionReference(reference) || !reference.anchor) return;
       if (reference.sourceSessionId !== sourceSessionId) return;
       current.push({
         id: reference.id,
@@ -292,7 +293,7 @@ export function ConversationSelectionTooltip({
     });
     if (commentDraft?.mode === "add") {
       const reference = commentDraft.reference;
-      if (reference.contentType !== "markdown" && reference.anchor) {
+      if (isMessageSelectionReference(reference) && reference.anchor) {
         current.push({
           id: "__pending__",
           number: references.length + 1,

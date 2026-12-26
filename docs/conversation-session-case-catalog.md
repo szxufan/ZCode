@@ -4082,6 +4082,22 @@ MPS09（accepted）：Markdown 文件引用显示文件名，发送与历史保�
 
 MPS09 发送证据加强：E2E 从真实 provider 请求的 user 文本提取 userselect JSON，精确断言唯一引用等于 `{path: filePath, text: marker}`，拒绝缺失、错误路径、选段变化和额外内部字段；不以整份证据中出现文件名作为通过依据。
 
+## 文本/代码视图选区引用（CPS）
+
+规范：`docs/chat/markdown-preview-selection.md`「文本/代码视图选区（CPS）」节（2026-12-26 用户确认扩展）。预览面板 `.txt`、源码文件（含 SVG 源码模式）、Markdown 源码模式与 code-review 只读视图的正文划词，提供「添加到当前任务」「在辅助对话中提问」；引用带 path/text/行号区间。
+
+| ID    | 前置状态                           | 用户事件                         | 期望结果                                                            | Review  |
+| ----- | ---------------------------------- | -------------------------------- | ------------------------------------------------------------------- | ------- |
+| CPS01 | 文本/代码文件预览，主输入框有草稿  | 选中正文并添加到当前任务         | 引用可删除，chip 显示 路径:起-止行，草稿保留，不自动发送            | pending |
+| CPS02 | 文件/无路径文本预览                | 添加引用并发送                   | 文件项发送 path/lineStart/lineEnd/text；行号缺失省略；无路径仅 text | pending |
+| CPS03 | 已有选区引用                       | 重复添加（同行号）/不同行号/超限 | 同源同文同行号去重；不同行号不去重；限额原子拒绝                    | pending |
+| CPS04 | 可选正文和控件                     | 非法选区或滚动/切换源/主题变化   | 非法选区不展示，旧浮层关闭，重挂后浮层重置                          | pending |
+| CPS05 | 行评论可用                         | 行号槽拖选 / 正文拖选            | 行号槽走行评论不出划词浮层；正文拖选只出划词浮层；互不干扰          | pending |
+| CPS06 | 辅助对话可用/不可用                | 选区点「在辅助对话中提问」       | 沿用 MPS06/MPS07 路由与门禁；identity 隔离沿用 MPS05                | pending |
+| CPS07 | mermaid 图形/内嵌代码块/patch/diff | 划选                             | 不提供划词浮层（范围排除）                                          | pending |
+
+桌面 E2E 候选：`conversation-session/presentation/manual-review/pending/conversation-session-code-preview-selection.test.ts`（pending，Windows 实跑通过，待人工确认后晋升）。单测覆盖 shadow 包含判断、行号解析（含 firstLineNumber 偏移）、引用构造/去重、chip 详情与 Markdown 普通正文回归。
+
 ## Todo 68：连续切换同名模型（accepted）
 
 同一 Session 使用三个不同 Provider 的同一个 modelId，依次 A → B → C → A，每次选择后立即发送。
