@@ -759,9 +759,8 @@ function ConversationComposerImpl({
   const isMobileTextInputViewport = useIsMobileTextInputViewport();
   const primaryModifierPressed = usePrimaryFollowupModifier();
   const appleKeyboardPlatform = isAppleKeyboardPlatform();
-  // Bugfix：M3 删除旧 ChatView 后，M5 只恢复了桌面端的 false 硬编码，已登记的手机远控
-  // 接线没有补回，导致 Enter 误发送。恢复旧语义：手机视口下 Enter 换行并用按钮发送；
-  // 桌面端仍由 resolveChatEnterSubmits 的视口门禁保持 Enter 发送。
+  // fork 已移除手机远控壳：桌面端统一 Enter 发送（preferEnterNewline=false 时
+  // resolveChatEnterSubmits 恒为 true，isMobileTextInputViewport 不再改变 Enter 语义）。
   const enterSubmits = resolveChatEnterSubmits({
     isMobileTextInputViewport,
     preferEnterNewline: false,
@@ -1792,14 +1791,13 @@ function ConversationComposerImpl({
           pptxElements: currentPptxElementReferences,
           pluginUiContexts: currentPluginUiContexts,
         });
-        const contextAttachmentCount =
-          countComposerPromptContexts({
-            codeComments: currentCodeCommentContexts,
-            conversationSelections: currentConversationSelections,
-            webElements: currentWebElementContexts,
-            pptxElements: currentPptxElementReferences,
-            pluginUiContexts: currentPluginUiContexts,
-          });
+        const contextAttachmentCount = countComposerPromptContexts({
+          codeComments: currentCodeCommentContexts,
+          conversationSelections: currentConversationSelections,
+          webElements: currentWebElementContexts,
+          pptxElements: currentPptxElementReferences,
+          pluginUiContexts: currentPluginUiContexts,
+        });
         if (trimmed) {
           promptHistoryBeforeSend = readPromptHistoryEntries(workspacePath);
           promptHistoryAfterAppend = appendPromptHistoryEntry(promptHistoryBeforeSend, trimmed);

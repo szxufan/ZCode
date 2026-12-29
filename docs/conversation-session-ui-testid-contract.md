@@ -53,7 +53,6 @@ V4 formal E2E 读取的是产品协议 materialization，不复用旧 M3/M4 debu
   取消用 `TID_V4_COMPOSER_EDIT_CANCEL`，切换目标确认弹窗为 `TID_V4_COMPOSER_EDIT_SWITCH_DIALOG`（复用 ConfirmDialog，确认按钮 `TID_CONFIRM_DIALOG_CONFIRM`）。原位置占位为
   `TID_V4_EDIT_IN_COMPOSER_HINT + rowId` 与 `TID_V4_QUEUE_ITEM_EDIT_LOCK + queueItemId`（`data-edit-lock-owner=self|other`），
   queue `li` 暴露 `data-edit-locked`，远端锁的解除按钮为 `TID_V4_QUEUE_ITEM_RELEASE_EDIT + queueItemId`。
-  `TID_V4_EDIT_INPUT/SUBMIT/CANCEL/ATTACHMENT_REMOVE` 随行内编辑器在实现时删除。
 
 ## 动态后缀规则
 
@@ -85,15 +84,15 @@ V4 formal E2E 读取的是产品协议 materialization，不复用旧 M3/M4 debu
 
 这条前置链路本身也属于产品协议：测试不得通过直接写入登录态来绕过欢迎页，除非该 case 的目标明确是非 UI 层服务验证。
 
-| 建议常量 / test id             | 元素                         | 必需属性       |
-| ------------------------------ | ---------------------------- | -------------- |
-| `relay-v3-endpoint-input`      | 欢迎页 relay 服务器地址输入  | value          |
-| `relay-v3-endpoint-save`       | 保存服务器地址               | `disabled`     |
-| `relay-v3-phone`               | 手机号输入框                 | value          |
-| `relay-v3-code`                | 短信验证码输入框             | value          |
-| `relay-v3-send-code`           | 发送验证码（含 60s 冷却）    | `disabled`     |
-| `relay-v3-login`               | relay 账号登录按钮           | `disabled`     |
-| `relay-v3-notice`              | 登录失败/未保存地址提示      | normalized text |
+| 建议常量 / test id        | 元素                        | 必需属性        |
+| ------------------------- | --------------------------- | --------------- |
+| `relay-v3-endpoint-input` | 欢迎页 relay 服务器地址输入 | value           |
+| `relay-v3-endpoint-save`  | 保存服务器地址              | `disabled`      |
+| `relay-v3-phone`          | 手机号输入框                | value           |
+| `relay-v3-code`           | 短信验证码输入框            | value           |
+| `relay-v3-send-code`      | 发送验证码（含 60s 冷却）   | `disabled`      |
+| `relay-v3-login`          | relay 账号登录按钮          | `disabled`      |
+| `relay-v3-notice`         | 登录失败/未保存地址提示     | normalized text |
 
 模型供应商设置里的 `TID_MODEL_PROVIDER_NAV_ITEM` 必须暴露 `aria-selected` 和 `data-state`。E2E 选择 DeepSeek、GLM 等 provider 时只能读取 `aria-selected="true"` 或 `data-state="selected"`，不能通过 `border-*` / `bg-*` 等 CSS class 判断选中态。
 

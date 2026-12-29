@@ -27,20 +27,13 @@ import {
   TrendingUpDownIcon,
   ArchiveIcon,
   ArrowRightLeftIcon,
-  FileClockIcon,
   GitBranchIcon,
   GoalIcon,
-  XIcon,
 } from "lucide-react";
 import { parseAutomationRunId } from "@zcode/shared";
 import {
   TID_V4_EDIT,
-  TID_V4_EDIT_ATTACHMENT_REMOVE,
-  TID_V4_EDIT_CANCEL,
-  TID_V4_EDIT_REWIND_WORKSPACE,
-  TID_V4_EDIT_SUBMIT,
   TID_V4_EDIT_IN_COMPOSER_HINT,
-  TID_V4_EDIT_INPUT,
   TID_V4_FEEDBACK_DISLIKE,
   TID_V4_FEEDBACK_LIKE,
   TID_V4_FORK,
@@ -63,8 +56,6 @@ import type {
   TurnHeaderRow,
   UnreadableConversationRow,
   UserInputRow,
-  V4ConversationFileRewindPreviewResult,
-  CommandAck,
 } from "@zcode/shared/zcode-protocol-v4";
 import { AssistantPreviewCards } from "@/AssistantPreviewCards.js";
 import { AssistantCodeCommentCards } from "@/AssistantCodeCommentCards.js";
@@ -72,7 +63,6 @@ import { useAssistantCodeCommentFeatureEnabled } from "@/AssistantCodeCommentFea
 import {
   Attachment,
   AttachmentPreview,
-  AttachmentRemove,
   Attachments,
 } from "@/components/ai-elements/attachments.js";
 import { ImagePreviewDialog } from "@/components/ai-elements/image-preview-dialog.js";
@@ -113,11 +103,7 @@ import { runUserAction, runUserActionAsync } from "@/lib/userActionTelemetry.js"
 import { logger } from "@/logger.js";
 import { PluginUiModelContextChip, formatPluginDisplayName } from "@/plugin-ui/index.js";
 import type { AssistantPreviewCard } from "@/lib/assistantPreviewCards.js";
-import {
-  FileDisplayIcon,
-  FileDisplayInline,
-  resolveFileDisplayDescriptor,
-} from "@/lib/fileDisplay.js";
+import { FileDisplayInline } from "@/lib/fileDisplay.js";
 import {
   projectAssistantCodeComments,
   type AssistantCodeCommentCard,
@@ -132,16 +118,10 @@ import { CodeCommentAttachmentChip } from "@/v4/composer/CodeCommentAttachmentCh
 import {
   countComposerPromptContexts,
   parseComposerPromptContexts,
-  serializeComposerPromptContexts,
 } from "@/v4/composer/composerPromptContexts.js";
 import { WebElementContextAttachmentChip } from "@/v4/composer/WebElementContextAttachmentChip.js";
-import type { LexicalChatInputHandle } from "@/LexicalChatInput.js";
-import { Button } from "@/components/ui/button.js";
-import { ControlHintTooltip } from "@/ControlHintTooltip.js";
-import { ChatPromptEditor } from "@/prompt-editor/ChatPromptEditor.js";
 import { resolveProviderLabel } from "@/lib/registryProviderView.js";
 import { formatModelChangeLabel } from "@/v4/composer/modelTriggerDisplay.js";
-import { ConversationFileRewindDialog } from "@/v4/ConversationFileRewindDialog.js";
 import { ConversationSelectionReferenceChip } from "@/v4/composer/ConversationSelectionReferenceChip.js";
 import { PptxElementReferenceChip } from "@/v4/composer/PptxElementReferenceChip.js";
 import { useOpenPptxElementReference } from "@/v4/composer/useOpenPptxElementReference.js";
@@ -334,24 +314,9 @@ const CopyRowAction = memo(function CopyRowAction({
 });
 
 /** 请求在底部 composer 编辑该 user 行（docs/ui/composer-edit-mode.md）；提交由 composer 完成。 */
-export type UserInputEditHandler = (
-  target: ConversationRowTarget,
-  newText: string,
-  attachments?: readonly AttachmentRef[],
-  workspaceMode?: "preserve" | "rewind",
-  conversationQuotes?: import("@zcode/shared").ConversationSelectionText[],
-) => Promise<CommandAck | boolean | void> | CommandAck | boolean | void;
+export type UserInputEditHandler = (target: ConversationRowTarget) => Promise<void> | void;
 
 type AssistantMessageFeedback = "like" | "dislike";
-
-function getAttachmentTypeLabel(filename: string, mimeType: string): string {
-  const leaf = filename.split(/[\\/]/u).at(-1) ?? filename;
-  const dotIndex = leaf.lastIndexOf(".");
-  if (dotIndex > 0 && dotIndex < leaf.length - 1) {
-    return leaf.slice(dotIndex + 1).toUpperCase();
-  }
-  return (mimeType.split("/").at(-1) ?? mimeType).toUpperCase();
-}
 
 export type AssistantFeedbackHandler = (
   target: ConversationRowTarget,
@@ -415,11 +380,9 @@ export interface ConversationRowViewProps {
  */
 const UserInputAttachmentList = memo(function UserInputAttachmentList({
   attachments,
-  attachmentIndices,
   entityId,
-  attachmentKind = "all",
+  attachmentKind,
   directItems = false,
-  onRemove,
   rowId,
   sessionId,
   readAttachment,
@@ -427,12 +390,9 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
   onOpenAttachmentPreview,
 }: {
   attachments: readonly AttachmentRef[] | undefined;
-  /** 编辑态删除附件后仍保留其在持久 FilePart 列表中的原序号。 */
-  attachmentIndices?: readonly number[];
   entityId?: string;
-  attachmentKind?: "all" | "media" | "file";
+  attachmentKind: "media" | "file";
   directItems?: boolean;
-  onRemove?: (index: number) => void;
   rowId: number;
   sessionId?: string;
   readAttachment?: NonNullable<ConversationRowRenderContext["readAttachment"]>;
@@ -546,7 +506,7 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
             ...(isVideo && entityId
               ? {
                   target: { rowId, entityId },
-                  attachmentIndex: attachmentIndices?.[index] ?? index,
+                  attachmentIndex: index,
                 }
               : {}),
           });
@@ -589,7 +549,7 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
       thumbnailObjectUrlsRef.current.clear();
       thumbnailUrlsRef.current.clear();
     };
-  }, [attachmentIndices, attachmentKind, attachments, entityId, readAttachment, rowId, sessionId]);
+  }, [attachmentKind, attachments, entityId, readAttachment, rowId, sessionId]);
 
   // ── sent video 预览读取：staging 语义原样保留 ──
   const releaseVideoPreviewUrl = useCallback(() => {
@@ -801,20 +761,9 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
   const visibleAttachments = (attachments ?? [])
     .map((attachment, index) => ({ attachment, index }))
     .filter(({ attachment }) => {
-      if (attachmentKind === "all") return true;
       const isMedia = attachment.mime.startsWith("image/") || attachment.mime.startsWith("video/");
       return attachmentKind === "media" ? isMedia : !isMedia;
     });
-  if (attachmentKind === "all") {
-    // 行内编辑器过去直接沿用只读消息的通用附件列表，既没有按输入框的
-    // “媒体 → 文件”视觉顺序排列，也误用了已发送消息的 pill。排序只改变渲染顺序，
-    // index 仍指向原数组，避免删除后提交错误的附件。
-    visibleAttachments.sort(
-      ({ attachment: left }, { attachment: right }) =>
-        Number(right.mime.startsWith("image/") || right.mime.startsWith("video/")) -
-        Number(left.mime.startsWith("image/") || left.mime.startsWith("video/")),
-    );
-  }
   if (visibleAttachments.length === 0) return null;
   const previewEntries = (attachments ?? []).flatMap((attachment, index) => {
     const isImage = attachment.mime.startsWith("image/");
@@ -828,7 +777,7 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
       {
         attachment,
         index,
-        persistedAttachmentIndex: attachmentIndices?.[index] ?? index,
+        persistedAttachmentIndex: index,
       },
     ];
   });
@@ -867,10 +816,7 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
     const isImage = attachment.mime.startsWith("image/");
     const isVideo = attachment.mime.startsWith("video/");
     const isPdf = attachment.mime.split(";", 1)[0]?.trim().toLowerCase() === "application/pdf";
-    const isMedia = isImage || isVideo;
-    const isEditingAttachment = attachmentKind === "all";
-    const isThumbnail = attachmentKind === "media" || (isEditingAttachment && isMedia);
-    const fileDisplayDescriptor = resolveFileDisplayDescriptor(attachment.fileName);
+    const isThumbnail = attachmentKind === "media";
     const isUnavailable = failedRefs.has(ref);
     const thumbnailUrl = thumbnailUrls.get(ref) ?? "";
     const previewItemIndex = previewEntries.findIndex((entry) => entry.index === index);
@@ -882,7 +828,7 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
       : resolveAttachmentPreviewKind({ filename: attachment.fileName, mimeType: attachment.mime });
     const opensInSidePane = Boolean(onOpenAttachmentPreview && sessionId && previewKind);
     const isTextFile = previewKind === "text";
-    const persistedAttachmentIndex = attachmentIndices?.[index] ?? index;
+    const persistedAttachmentIndex = index;
     // 没有右侧面板时：图片与视频共用当前消息的媒体 gallery；video 首次成为 active item 时再读取。
     const canOpen =
       opensInSidePane ||
@@ -894,30 +840,13 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
       <Attachment
         key={`${attachment.ref}-${index}`}
         variant={isThumbnail ? "grid" : "inline"}
-        data-v4-user-edit-attachment-kind={
-          isEditingAttachment
-            ? isImage
-              ? "image"
-              : isVideo
-                ? "video"
-                : isPdf
-                  ? "pdf"
-                  : "file"
-            : undefined
-        }
         data-v4-user-input-attachment-pill={isThumbnail ? undefined : "true"}
         data-v4-user-input-media-attachment={isThumbnail ? "true" : undefined}
         className={cn(
           isThumbnail &&
-            (isEditingAttachment
-              ? "relative size-12 overflow-hidden rounded-lg bg-surface p-0 after:pointer-events-none after:absolute after:inset-0 after:rounded-lg after:border after:border-border after:content-[''] hover:bg-surface-hover"
-              : "relative size-20 overflow-hidden rounded-xl bg-surface p-0 after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:border after:border-border after:content-[''] hover:bg-surface-hover"),
-          !isThumbnail &&
-            (isEditingAttachment
-              ? "h-12 w-fit max-w-full min-w-0 gap-2 rounded-lg border border-border bg-surface p-1.5 pr-6 [--attachment-bg:var(--color-surface)] hover:bg-surface-hover"
-              : "rounded-full border-0 bg-surface px-3 py-1.5 hover:bg-surface-hover"),
+            "relative size-20 overflow-hidden rounded-xl bg-surface p-0 after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:border after:border-border after:content-[''] hover:bg-surface-hover",
+          !isThumbnail && "rounded-full border-0 bg-surface px-3 py-1.5 hover:bg-surface-hover",
         )}
-        onRemove={onRemove ? () => onRemove(index) : undefined}
         onOpen={
           canOpen
             ? () =>
@@ -973,27 +902,6 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
           <div className="relative size-full">
             <AttachmentPreview className="size-full rounded-none" />
           </div>
-        ) : isEditingAttachment ? (
-          <>
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-background">
-              <FileDisplayIcon
-                src={fileDisplayDescriptor.fileIconSrc}
-                size={16}
-                className="size-4 shrink-0"
-              />
-            </div>
-            <div className="min-w-0 max-w-40 flex-1">
-              <span
-                className="block truncate text-ui-base font-medium text-foreground"
-                title={attachment.fileName}
-              >
-                {attachment.fileName}
-              </span>
-              <span className="block truncate text-ui-sm font-normal text-foreground-subtle">
-                {getAttachmentTypeLabel(attachment.fileName, attachment.mime)}
-              </span>
-            </div>
-          </>
         ) : attachment.sourceKind === "topic-history" ? (
           <span className="truncate text-ui-base font-medium text-foreground">
             {intl.formatMessage(
@@ -1011,19 +919,6 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
             }}
           />
         )}
-        {onRemove && isEditingAttachment ? (
-          <AttachmentRemove
-            placement="corner"
-            size="icon"
-            variant="default"
-            aria-label={intl.formatMessage({ id: "chat.attachments.remove" })}
-            label={intl.formatMessage({ id: "chat.attachments.remove" })}
-            data-testid={testId(TID_V4_EDIT_ATTACHMENT_REMOVE, `${rowId}-${index}`)}
-            className="absolute top-0.5 right-0.5 z-10 size-3.5 rounded-full p-0 text-primary-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-          >
-            <XIcon className="size-2.5" />
-          </AttachmentRemove>
-        ) : null}
       </Attachment>
     );
   });
@@ -1103,39 +998,6 @@ const SingleUserInputRowView = memo(function SingleUserInputRowView({
     }),
     [context.workspaceIdentity, context.workspacePath, bodyText, row.conversationQuotes],
   );
-  // 行内编辑态（fork 自有）：editing 为 true 时本行切换为可提交的编辑器。
-  const [editing, setEditing] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [draft, setDraft] = useState(row.text);
-  const [editAttachments, setEditAttachments] = useState<AttachmentRef[]>(() => [
-    ...(row.attachments ?? []),
-  ]);
-  // 编辑态删除附件后，持久 FilePart 列表仍保留全部附件；序号数组把可见列表
-  // 映射回原 index，避免 video 预览等按 attachmentIndex 的读取指错分块。
-  const [editAttachmentIndices, setEditAttachmentIndices] = useState<number[]>(() =>
-    (row.attachments ?? []).map((_, index) => index),
-  );
-  const [editPromptContexts, setEditPromptContexts] = useState(() => parsedPrompt);
-  const [conflictPreview, setConflictPreview] =
-    useState<V4ConversationFileRewindPreviewResult | null>(null);
-  const [conflictOpen, setConflictOpen] = useState(false);
-  const inputApiRef = useRef<LexicalChatInputHandle | null>(null);
-  const editContextCount = countComposerPromptContexts(editPromptContexts);
-  const canSubmit = draft.trim().length > 0 || editAttachments.length > 0 || editContextCount > 0;
-  const submitLabel = intl.formatMessage({ id: "chat.send" });
-  const cancelLabel = intl.formatMessage({ id: "common.cancel" });
-  const rewindWorkspaceLabel = intl.formatMessage({
-    id: "chat.edit.resetConversationAndFiles",
-  });
-  const rewindWorkspaceTooltipTitle = intl.formatMessage({
-    id: "chat.edit.resetConversationAndFiles.tooltip",
-  });
-  const rewindWorkspaceTooltipDescription =
-    editWorkspaceRewindAvailability?.reason === "available"
-      ? undefined
-      : intl.formatMessage({
-          id: `chat.edit.resetConversationAndFiles.${editWorkspaceRewindAvailability?.reason ?? "noFiles"}`,
-        });
   const editSessionKey = context.sessionId
     ? composerEditSessionKey(
         context.workspaceIdentity?.trim() || context.workspacePath,
@@ -1207,266 +1069,15 @@ const SingleUserInputRowView = memo(function SingleUserInputRowView({
     onOpenCodeViewer: context.onOpenCodeViewer,
   });
 
-  useEffect(() => {
-    if (!editing) {
-      setDraft(parsedPrompt.visibleContent);
-      setEditAttachments([...(row.attachments ?? [])]);
-      setEditAttachmentIndices((row.attachments ?? []).map((_, index) => index));
-      setEditPromptContexts(parsedPrompt);
-      return;
-    }
-    const focusEditor = () => inputApiRef.current?.focus();
-    if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(focusEditor);
-      return;
-    }
-    focusEditor();
-  }, [editing, parsedPrompt, row.attachments]);
-
-  useEffect(() => {
-    if (!onEdit) {
-      setEditing(false);
-      setSubmitting(false);
-    }
-  }, [onEdit]);
-
+  // Bug 根因：user 行仍保留 fork 旧行内编辑态，点击编辑只打开行内 ChatPromptEditor，
+  // 不进入底部 composer 编辑态；行内提交按旧签名调用 onEdit(target, newText, ...)，
+  // 而 onEdit 已换成 beginUserQueryEdit(target)，会忽略新文本并把原消息载入 composer，
+  // 导致修改丢失且消息未重跑。这里恢复 docs/ui/composer-edit-mode.md 的唯一入口：
+  // 点击编辑直接请求底部 composer 进入编辑态，提交统一走 editUserQuery / editQueueItem。
   const handleOpenEdit = useCallback(() => {
-    // v4 迁移时把 user query 编辑误接成“直接读取主 composer 提交”，
-    // 主 composer 为空时点击只会 warn。这里恢复旧行内编辑态。
-    setDraft(parsedPrompt.visibleContent);
-    setEditAttachments([...(row.attachments ?? [])]);
-    setEditAttachmentIndices((row.attachments ?? []).map((_, index) => index));
-    setEditPromptContexts(parsedPrompt);
-    setEditing(true);
-  }, [parsedPrompt, row.attachments]);
-
-  const handleCancelEdit = useCallback(() => {
-    setDraft(parsedPrompt.visibleContent);
-    setEditAttachments([...(row.attachments ?? [])]);
-    setEditAttachmentIndices((row.attachments ?? []).map((_, index) => index));
-    setEditPromptContexts(parsedPrompt);
-    setEditing(false);
-  }, [parsedPrompt, row.attachments]);
-
-  const handleRemoveEditAttachment = useCallback((index: number) => {
-    setEditAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index));
-    setEditAttachmentIndices((current) => current.filter((_, itemIndex) => itemIndex !== index));
-  }, []);
-
-  const handleSubmitEdit = useCallback(
-    async (nextText: string, workspaceMode: "preserve" | "rewind" = "preserve") => {
-      if (!onEdit) return;
-      if (!nextText.trim() && editAttachments.length === 0 && editContextCount === 0) return;
-      setSubmitting(true);
-      try {
-        const result = await onEdit(
-          { rowId: row.rowId, entityId: row.entityId! },
-          serializeComposerPromptContexts(nextText, {
-            ...editPromptContexts,
-            conversationSelections: [],
-          }),
-          // 省略空数组会让 CLI 按 attachments 缺省语义恢复 canonical 原附件，
-          // 因此 edit 必须始终提交当前完整列表，显式 [] 才能表达“删除全部”。
-          editAttachments,
-          workspaceMode,
-          ...(parsedPrompt.conversationSelections.length || row.conversationQuotes
-            ? [[...editPromptContexts.conversationSelections]]
-            : []),
-        );
-        if (
-          typeof result === "object" &&
-          result !== null &&
-          result.result?.type === "editUserQuery" &&
-          result.result.disposition === "blocked" &&
-          result.result.preview
-        ) {
-          setConflictPreview(result.result.preview);
-          setConflictOpen(true);
-          return;
-        }
-        if (result !== false) {
-          setEditing(false);
-          setConflictOpen(false);
-        }
-      } finally {
-        setSubmitting(false);
-      }
-    },
-    [
-      editAttachments,
-      editContextCount,
-      editPromptContexts,
-      onEdit,
-      row.entityId,
-      row.rowId,
-      row.conversationQuotes,
-      parsedPrompt.conversationSelections.length,
-    ],
-  );
-  const rewindWorkspaceDisabled = submitting || editWorkspaceRewindAvailability?.enabled !== true;
-  const rewindWorkspaceButton = (
-    <Button
-      type="button"
-      variant="outline"
-      size="icon-md"
-      disabled={rewindWorkspaceDisabled}
-      data-testid={testId(TID_V4_EDIT_REWIND_WORKSPACE, String(row.rowId))}
-      aria-label={rewindWorkspaceLabel}
-      onClick={() => {
-        void handleSubmitEdit(draft, "rewind");
-      }}
-    >
-      <FileClockIcon className="size-4" />
-    </Button>
-  );
-
-  if (editing) {
-    return (
-      <RowShell rowId={row.rowId} className="flex flex-col items-end">
-        <ChatPromptEditor
-          workspacePath={context.workspacePath}
-          taskId={context.sessionId ?? null}
-          initialValue={parsedPrompt.visibleContent}
-          submitting={submitting}
-          submitDisabled={!canSubmit || submitting}
-          allowSubmitWhenEmpty={editAttachments.length > 0 || editContextCount > 0}
-          submitLabel={submitLabel}
-          cancelLabel={cancelLabel}
-          showMentionButton
-          showSlashButton
-          enableWorkspaceFileDrop
-          topContent={
-            editAttachments.length > 0 || editContextCount > 0 ? (
-              <div className="flex max-w-full flex-col items-start gap-2">
-                {editAttachments.length > 0 ? (
-                  <UserInputAttachmentList
-                    attachments={editAttachments}
-                    attachmentIndices={editAttachmentIndices}
-                    entityId={row.entityId}
-                    rowId={row.rowId}
-                    onRemove={handleRemoveEditAttachment}
-                    sessionId={context.sessionId ?? undefined}
-                    readAttachment={context.readAttachment}
-                    readAttachmentRange={context.readAttachmentRange}
-                  />
-                ) : null}
-                {editContextCount > 0 ? (
-                  <div
-                    className="flex max-w-full flex-wrap items-center gap-2"
-                    data-v4-user-edit-context-attachments-row="true"
-                  >
-                    <CodeCommentAttachmentChip
-                      comments={editPromptContexts.codeComments}
-                      onRemove={(comment) =>
-                        setEditPromptContexts((current) => ({
-                          ...current,
-                          codeComments: current.codeComments.filter((item) => item !== comment),
-                        }))
-                      }
-                      onRemoveAll={() =>
-                        setEditPromptContexts((current) => ({
-                          ...current,
-                          codeComments: [],
-                        }))
-                      }
-                    />
-                    <WebElementContextAttachmentChip
-                      contexts={editPromptContexts.webElements}
-                      onRemove={(id) =>
-                        setEditPromptContexts((current) => ({
-                          ...current,
-                          webElements: current.webElements.filter((item) => item.id !== id),
-                        }))
-                      }
-                      onRemoveAll={() =>
-                        setEditPromptContexts((current) => ({
-                          ...current,
-                          webElements: [],
-                        }))
-                      }
-                    />
-                    <PptxElementReferenceChip
-                      references={editPromptContexts.pptxElements}
-                      onOpen={context.onOpenCodeViewer ? openPptxElementReference : undefined}
-                      onRemove={(id) =>
-                        setEditPromptContexts((current) => ({
-                          ...current,
-                          pptxElements: current.pptxElements.filter((item) => item.id !== id),
-                        }))
-                      }
-                      onRemoveAll={() =>
-                        setEditPromptContexts((current) => ({
-                          ...current,
-                          pptxElements: [],
-                        }))
-                      }
-                    />
-                    <ConversationSelectionReferenceChip
-                      references={editPromptContexts.conversationSelections}
-                      onRemove={(id) =>
-                        setEditPromptContexts((current) => ({
-                          ...current,
-                          conversationSelections: current.conversationSelections.filter(
-                            (item) => !("id" in item) || item.id !== id,
-                          ),
-                        }))
-                      }
-                      onRemoveAll={() =>
-                        setEditPromptContexts((current) => ({
-                          ...current,
-                          conversationSelections: [],
-                        }))
-                      }
-                    />
-                  </div>
-                ) : null}
-              </div>
-            ) : null
-          }
-          inputApiRef={inputApiRef}
-          inputTestId={testId(TID_V4_EDIT_INPUT, String(row.rowId))}
-          submitTestId={testId(TID_V4_EDIT_SUBMIT, String(row.rowId))}
-          cancelTestId={testId(TID_V4_EDIT_CANCEL, String(row.rowId))}
-          betweenCancelAndSubmitAction={
-            <ControlHintTooltip
-              title={rewindWorkspaceTooltipTitle}
-              description={rewindWorkspaceTooltipDescription}
-            >
-              {rewindWorkspaceDisabled ? (
-                // Button disabled 会应用 pointer-events-none，TooltipTrigger 直接落在
-                // 按钮上时收不到 hover。禁用态用外层 span 承接 hover，实际按钮仍保持 disabled。
-                <span className="inline-flex" data-disabled-tooltip-trigger="true">
-                  {rewindWorkspaceButton}
-                </span>
-              ) : (
-                rewindWorkspaceButton
-              )}
-            </ControlHintTooltip>
-          }
-          className="w-full max-w-xl"
-          shellClassName="min-h-32"
-          onChange={setDraft}
-          onSubmit={(nextText) => {
-            void handleSubmitEdit(nextText, "preserve");
-          }}
-          onCancel={handleCancelEdit}
-        />
-        <ConversationFileRewindDialog
-          variant="editConflict"
-          open={conflictOpen}
-          onOpenChange={setConflictOpen}
-          preview={conflictPreview}
-          previewLoading={false}
-          applying={submitting}
-          error={null}
-          onApply={() => {}}
-          onConversationOnly={() => {
-            void handleSubmitEdit(draft, "preserve");
-          }}
-        />
-      </RowShell>
-    );
-  }
+    if (!onEdit || !row.entityId) return;
+    void onEdit({ rowId: row.rowId, entityId: row.entityId });
+  }, [onEdit, row.entityId, row.rowId]);
 
   return (
     <RowShell rowId={row.rowId} className="group/user-row flex flex-col items-end">

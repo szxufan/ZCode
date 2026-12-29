@@ -2169,7 +2169,12 @@ export function SettingsPage({
                                   updateSharedSettings({ agentPromptActiveProfileId: profileId })
                                 }
                                 aiWorkspacePath={aiWorkspacePathForPromptDraft}
-                                onGenerateDraft={async ({ instruction, mode, baseContent, signal }) => {
+                                onGenerateDraft={async ({
+                                  instruction,
+                                  mode,
+                                  baseContent,
+                                  signal,
+                                }) => {
                                   // AI 生成走本机 Host 的功能绑定 featureSelections["agent-prompt-draft"]
                                   // （spec：docs/specs/per-feature-model-binding.md）；workspace ref 需要
                                   // 一个已打开的本地工作区来启动 CLI 进程。失败原因只抛稳定错误码，
@@ -2222,6 +2227,7 @@ export function SettingsPage({
                             <PluginsSection
                               key={`mcp:${settingsSectionNavigationVersion}`}
                               mode="mcp"
+                              initialScopeKey={pluginScopeKey}
                               workspacePath={activeWorkspacePath}
                               workspaceIdentity={activeWorkspaceIdentity}
                               onCreateTask={onCreateTask}
@@ -2264,7 +2270,7 @@ export function SettingsPage({
                               />
                               <ArchiveManagement />
                             </div>
-) : activeSection === "worktrees" && isDesktop ? (
+                          ) : activeSection === "worktrees" && isDesktop ? (
                             <WorktreesSettingsSection
                               key={`worktrees:${settingsSectionNavigationVersion}`}
                               workspacePath={activeWorkspacePath}
@@ -2272,7 +2278,7 @@ export function SettingsPage({
                               {...(worktreesTarget ? { initialTarget: worktreesTarget } : {})}
                               {...(onOpenTask ? { onOpenTask } : {})}
                             />
-) : activeSection === "usage" ? (
+                          ) : activeSection === "usage" ? (
                             <UsageStatsSection
                               activeTab={usageActiveTab}
                               providerSourcesLoading={usageProviderSettingsLoading}

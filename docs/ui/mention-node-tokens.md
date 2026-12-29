@@ -37,7 +37,7 @@ V4 conversation 的 `userInput.text` 保留发送给 Agent 的原始 mention mar
 
 `/goal` 仍受 V4 command intent 边界约束：只有发送入口认定为 goal 控制命令时才在
 command 标签中省略 `/`；携带普通附件或隐藏上下文而退化为普通 prompt 时必须保留原文，
-不能仅靠文本前缀重猜语义。复制和行内编辑继续使用原始 `userInput.text`，mention 标签只
+不能仅靠文本前缀重猜语义。复制和编辑态继续使用原始 `userInput.text`，mention 标签只
 影响只读展示。
 
 代码入口：

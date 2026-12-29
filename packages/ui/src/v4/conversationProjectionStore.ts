@@ -1706,7 +1706,7 @@ export class ConversationProjectionStore {
     });
   }
 
-  /** ACK 不结束行内提交态；由权威输入交接、失败或 store 关闭唤醒，无时间兜底。 */
+  /** ACK 不结束编辑提交态；由权威输入交接、失败或 store 关闭唤醒，无时间兜底。 */
   waitForEditPresentation(commandId: string): Promise<void> {
     if (this.state.editPresentation?.commandId !== commandId) return Promise.resolve();
     return new Promise((resolve) => {

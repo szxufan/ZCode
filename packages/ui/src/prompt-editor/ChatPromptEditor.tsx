@@ -65,7 +65,6 @@ export function ChatPromptEditor({
   inputLeadingContent,
   leadingActions,
   attachmentAction,
-  betweenCancelAndSubmitAction,
   submitControl,
   inputTestId,
   submitTestId,
@@ -129,8 +128,6 @@ export function ChatPromptEditor({
     testId?: string;
     menuItemTestId?: string;
   };
-  /** 行内编辑专用：固定插在取消与主提交之间的第二动作。 */
-  betweenCancelAndSubmitAction?: ReactNode;
   submitControl?: ReactNode;
   inputTestId?: string;
   submitTestId?: string;
@@ -246,7 +243,7 @@ export function ChatPromptEditor({
       }
 
       // Dialog 通过 React Portal 挂载时，Esc 关闭弹窗的事件仍会沿组件树
-      // 冒泡到行内编辑 form；弹窗已消费这次交互，不能再把消息编辑一并取消。
+      // 冒泡到编辑 form；弹窗已消费这次交互，不能再把本次编辑一并取消。
       if (
         event.defaultPrevented ||
         (event.target instanceof Element && event.target.closest('[role="dialog"]'))
@@ -485,7 +482,6 @@ export function ChatPromptEditor({
                 </Button>
               </ControlHintTooltip>
             ) : null}
-            {betweenCancelAndSubmitAction}
             {submitControl ?? (
               <ControlHintTooltip title={submitLabel} shortcut={enterSubmits ? "Enter" : undefined}>
                 <Button

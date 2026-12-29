@@ -451,7 +451,7 @@ export async function setInputValueByTestIdDom(
     .waitUntil(
       async () => {
         const current = await attempt();
-        // Bug 根因：点击行内编辑后 React 会把 user row 重挂载；waitForTestId 与
+        // Bug 根因：进入编辑态后 React 可能重挂载输入节点；waitForTestId 与
         // execute 之间可能正好处在旧节点卸载、新 Lexical 节点尚未挂载的帧。
         // missing 不是“选择器指向非输入框”的终态，必须和 bridge 初始化一起重试。
         return (

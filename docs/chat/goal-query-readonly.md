@@ -17,7 +17,7 @@
 - query 正文开头的 `/goal` / `/target` 是提交控制语法；只读用户气泡继续用 Goal
   图标和 command 语义色展示 `goal` / `target` 标签，但不渲染开头的 `/`，后续目标
   正文保持普通用户文本样式。
-- 复制、行内编辑和 command intent 仍使用原始 `UserInputRow.text`，不能因为展示层
+- 复制、编辑态和 command intent 仍使用原始 `UserInputRow.text`，不能因为展示层
   省略 `/` 而丢失原始 `/goal` / `/target`。
 - 普通正文中提到 `/goal` 不受影响。
 - 带附件的 `/goal ...` 不按 goal slash command 处理，仍沿用普通消息行为。

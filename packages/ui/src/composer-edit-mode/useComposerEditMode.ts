@@ -184,7 +184,7 @@ function createEnterEditScope({
     // 会话引用载入为 composer 的引用 chip，提交时作为结构化 quotes 带回。
     // Bug 根因：曾只读结构化 conversationQuotes；正文尾部 `# userselect:` 块形式的引用被
     // parseComposerPromptContexts 从可见正文剥离后直接丢失（AL 附件布局 E2E 编辑态少一个 chip）。
-    // 与原行内编辑器一致：有结构化 quotes 用它，否则用正文解析出的引用。
+    // 有结构化 quotes 用它，否则用正文解析出的引用。
     const selections = content.conversationQuotes ?? parsed.conversationSelections;
     setConversationSelectionReferenceScope(
       scopeId,

@@ -307,7 +307,7 @@ export interface SessionPaneProps {
   /** 低基数打开入口，由 pane 宿主提供；缺省仅用于兼容旧调用。 */
   openTrigger?: SessionOpenTrigger;
   rootSessionId?: string;
-  /** subagent 右侧详情等观察视图：不显示 composer/input，也不发送行内编辑类命令。 */
+  /** subagent 右侧详情等观察视图：不显示 composer/input，也不发送编辑类命令。 */
   readOnly?: boolean;
   /** 工作区只读原因；普通 subagent 观察视图不传，避免误报目录失效。 */
   readOnlyReason?: string;
@@ -1647,7 +1647,7 @@ export function SessionPane({
           commandLease.store.settleCommand(envelope.commandId);
         }
         if (commandLease && type === "editUserQuery") {
-          // ACK 早于 replacement 时仍保留行内编辑器，避免其先收起导致额外高度变化。
+          // ACK 早于 replacement 时仍保留编辑态展示，避免其先收起导致额外高度变化。
           await commandLease.store.waitForEditPresentation(envelope.commandId);
         }
         return ack;
@@ -2986,7 +2986,6 @@ export function SessionPane({
     [dispatchCommand, intl, settleCurrentQueueInputs],
   );
 
-
   const dispatchSendTextAfterConfig = useCallback(
     async (
       text: string,
@@ -3498,8 +3497,7 @@ export function SessionPane({
       submission?: ComposerSubmissionConfig | null,
       // 只有 composer 的真实用户提交携带；配置读取失败后的自动重发不计入编辑埋点。
       telemetrySeed?: ConversationPromptTelemetrySeed,
-      // fork 的编辑链路不读上游的 send options；保留参数位以兼容 composer 调用签名。
-      _options?: ConversationComposerSendOptions,
+      options?: ConversationComposerSendOptions,
     ) => {
       const current = snapshotRef.current;
       if (!sessionId || current === null) return false;
@@ -3511,16 +3509,84 @@ export function SessionPane({
         logger.warn("[v4-pane] edit 跳过：编辑内容为空且无附件");
         return false;
       }
+      // Bug 根因（合并回退）：这里曾保留 fork 旧版 handleEdit，不解析新输入意图，也不传
+      // replacementKind/contextAttachmentCount/genUiContext/source；CLI 在 replacementKind
+      // 缺省时走旧兼容分支，Goal 与普通文本不能互换、/side /btw 被当普通文本。
+      // 修复依据：docs/ui/composer-edit-mode.md「内容与配置」要求编辑按新输入意图执行。
+      const intent = resolveConversationSubmission(newText, attachments, {
+        contextAttachmentCount: options?.contextAttachmentCount ?? conversationQuotes?.length ?? 0,
+        enabledCommandNames: appSlashCommands?.some(
+          (command) => command.value === "side" || command.value === "btw",
+        )
+          ? availableSelectionSideSlashCommandNames
+          : [],
+      });
+      if (intent.kind === "emptyGoal" || intent.kind === "unsupportedGoal") {
+        toast(
+          intl.formatMessage({
+            id:
+              intent.kind === "emptyGoal"
+                ? "chat.goal.emptyObjective"
+                : "chat.goal.unsupportedCommand",
+          }),
+        );
+        return "blocked" as const;
+      }
+      if (
+        submission?.planEnabled &&
+        (intent.kind === "sendGoalCommand" || intent.kind === "resumeGoal")
+      ) {
+        toast(intl.formatMessage({ id: "chat.goal.planModeBlocked" }));
+        return "blocked" as const;
+      }
+      if (intent.kind === "sendText" || intent.kind === "sendGoalCommand") {
+        if (submission) {
+          const selection = await recommendStartPlan(submission.modelSelection);
+          // 关闭推荐弹窗（dismiss）返回 null 表示取消本次提交；返回 false 会被误报为保存失败，
+          // 与 handleSend 一致返回 "blocked"，由 submitComposerEdit 静默保留编辑态。
+          if (!selection) return "blocked" as const;
+          submission = { ...submission, modelSelection: selection };
+        }
+      }
+      if (intent.kind === "createSelectionSideSession") {
+        if (!selectionSideChatKey || !onOpenSelectionSideChat) return false;
+        const inherited = resolveSelectionSideInheritedModel(current.config, modelSelectionView);
+        const chosen = inherited ? await recommendStartPlan(inherited) : undefined;
+        if (chosen === null) return "blocked" as const;
+        if (submission && chosen) submission = { ...submission, modelSelection: chosen };
+      }
+      const genUiContext =
+        intent.kind === "sendText" && baseWorkspaceServices.genUiService
+          ? await baseWorkspaceServices.genUiService
+              .listState({ workspacePath, workspaceIdentity, sessionId })
+              .then(selectGenUiModelContext)
+              .catch(() => [])
+          : [];
+      const latest = snapshotRef.current;
+      if (!latest || latest.sessionId !== sessionId) {
+        logger.warn("[v4-pane] edit 跳过：配置准备后 session 已切换");
+        return false;
+      }
       // 必须在 dispatch 前取：ACK 时被编辑的轮次已从行窗口截掉。
       const rewindTarget = telemetrySeed
-        ? resolveConversationRewindTarget(current.rows.window, target.rowId)
+        ? resolveConversationRewindTarget(latest.rows.window, target.rowId)
         : null;
       let editCommandId: string | null = null;
+      // 运行中编辑重发会先打断当前轮（空闲时没有 active 轮，不记）。
+      const revokeEditIntent = conversationTelemetry?.noteInterruptIntent({
+        sessionId,
+        source: "edit_resend",
+      });
       const ack = await dispatchCommand(
         "editUserQuery",
         {
           target,
           newText,
+          replacementKind: intent.kind,
+          contextAttachmentCount:
+            options?.contextAttachmentCount ?? conversationQuotes?.length ?? 0,
+          genUiContext,
+          ...(options?.source ? { source: options.source } : {}),
           workspaceMode,
           conversationQuotes,
           // editUserQuery 的 attachments 缺省表示保留 canonical 原附件；
@@ -3536,8 +3602,8 @@ export function SessionPane({
             : {}),
         },
         sessionId,
-        current.revision,
-        current.logEpoch,
+        latest.revision,
+        latest.logEpoch,
         // Bug 根因：编辑重发曾不带 seed，这一轮没有 send_btn / completion / agent_step。
         // localTtft 维持原口径不纳入编辑轮。
         telemetrySeed && {
@@ -3564,13 +3630,29 @@ export function SessionPane({
         );
       }
       if (ack.status !== "accepted" && ack.status !== "duplicate") {
+        revokeEditIntent?.();
         logger.warn(`[v4-pane] edit 被拒绝: ${ack.status} ${ack.reasonCode ?? ""}`);
         return false;
       }
       // fork ACK 只做旧协议解码兼容；新 edit 永不导航 child。blocked 由行内冲突弹窗处理。
       return ack;
     },
-    [dispatchCommand, platform, sessionId],
+    [
+      appSlashCommands,
+      availableSelectionSideSlashCommandNames,
+      baseWorkspaceServices,
+      conversationTelemetry,
+      dispatchCommand,
+      intl,
+      modelSelectionView,
+      onOpenSelectionSideChat,
+      platform,
+      recommendStartPlan,
+      selectionSideChatKey,
+      sessionId,
+      workspaceIdentity,
+      workspacePath,
+    ],
   );
 
   const readComposerDraftConfig = useMemo(
@@ -3644,6 +3726,7 @@ export function SessionPane({
           options?.telemetrySeed,
           options,
         );
+        if (result === "blocked") return "blocked";
         if (result === false) {
           toast(intl.formatMessage({ id: "chat.composerEdit.saveFailed" }));
           return "blocked";
@@ -4369,11 +4452,14 @@ export function SessionPane({
         "stop",
         foregroundExecutionId ? { expectedForegroundExecutionId: foregroundExecutionId } : {},
         sessionId,
-      ).then((ack) => {
-        if (ack.status !== "accepted" && ack.status !== "duplicate") revokeIntent?.();
-      }, (error) => {
-        logger.lifecycle.warn(`[v4-pane] stop 失败: ${String(error)}`);
-      });
+      ).then(
+        (ack) => {
+          if (ack.status !== "accepted" && ack.status !== "duplicate") revokeIntent?.();
+        },
+        (error) => {
+          logger.lifecycle.warn(`[v4-pane] stop 失败: ${String(error)}`);
+        },
+      );
     },
     [conversationTelemetry, dispatchCommand, sessionId],
   );
@@ -5134,7 +5220,7 @@ export function SessionPane({
           workspacePath={workspacePath}
           workspaceIdentity={workspaceIdentity}
           remoteSessionId={remoteSessionId ?? undefined}
-              provider={provider}
+          provider={provider}
           snapshot={snapshot}
           onPlanInteractionAccepted={
             compactForRemoteControl ? handleMobilePlanInteractionAccepted : undefined
@@ -5175,7 +5261,7 @@ export function SessionPane({
           workspacePath={workspacePath}
           workspaceIdentity={workspaceIdentity}
           remoteSessionId={remoteSessionId ?? undefined}
-              isDesktop={isDesktop}
+          isDesktop={isDesktop}
         />
       ) : null}
     </>
@@ -5278,7 +5364,6 @@ export function SessionPane({
             compactForRemoteControl && "min-w-0",
           )}
         >
-
           {readOnly && controlLastError ? (
             <div
               role="alert"

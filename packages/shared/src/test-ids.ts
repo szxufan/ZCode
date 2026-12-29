@@ -596,8 +596,7 @@ export const TID_CHAT_MODE_SELECT_ITEM = "chat-mode-select-item";
 /** 聊天工具栏 context 消耗按钮 */
 export const TID_CHAT_CONTEXT_USAGE_TRIGGER = "chat-context-usage-trigger";
 /** 上下文容量面板内的「压缩」按钮（发送 /compact，走 v4 compact 命令） */
-export const TID_CHAT_CONTEXT_USAGE_COMPRESS_BUTTON =
-  "chat-context-usage-compress-button";
+export const TID_CHAT_CONTEXT_USAGE_COMPRESS_BUTTON = "chat-context-usage-compress-button";
 /** 思考块折叠触发按钮 */
 export const TID_CHAT_REASONING_TRIGGER = "chat-reasoning-trigger";
 /** 思考块折叠内容容器 */
@@ -736,14 +735,6 @@ export const TID_V4_HOOK_DETAILS_TRIGGER = "v4-hook-details-trigger";
 export const TID_V4_HOOK_DETAILS_CONTENT = "v4-hook-details-content";
 /** v4 user 行 edit 按钮（动态后缀为 rowId） */
 export const TID_V4_EDIT = "v4-edit";
-/** v4 user query 编辑输入框（动态后缀为 rowId） */
-export const TID_V4_EDIT_INPUT = "v4-edit-input";
-/** v4 user query 编辑提交按钮（动态后缀为 rowId） */
-export const TID_V4_EDIT_SUBMIT = "v4-edit-submit";
-/** v4 user query 编辑取消按钮（动态后缀为 rowId） */
-export const TID_V4_EDIT_CANCEL = "v4-edit-cancel";
-/** v4 user query 编辑附件删除按钮（动态后缀为 rowId-index） */
-export const TID_V4_EDIT_ATTACHMENT_REMOVE = "v4-edit-attachment-remove";
 export const TID_V4_EDIT_REWIND_WORKSPACE = "v4-edit-rewind-workspace";
 /** v4 edit 文件冲突弹窗 */
 export const TID_V4_EDIT_WORKSPACE_CONFLICT_DIALOG = "v4-edit-workspace-conflict-dialog";
