@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.8.1](https://github.com/szxufan/ZCode/compare/v4.8.0...v4.8.1) (2026-12-29)
+
+### Refactorings
+
+* 移除行内编辑器实现，统一使用底部 composer 编辑态 ([d1af642](https://github.com/szxufan/ZCode/commit/d1af642ddf265a78b36b81fc833736b844dcb265))
+
 ## [4.8.0](https://github.com/szxufan/ZCode/compare/v4.7.0...v4.8.0) (2026-12-26)
 
 ### Features
